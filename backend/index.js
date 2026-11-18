@@ -3,7 +3,7 @@ const http = require("http");
 const express = require("express");
 const cors = require("cors");
 const morgan = require("morgan");
-const mongoose = require("mongoose");
+const { connectMongoDB } = require("./config/database");
 const { Server } = require("socket.io");
 const { admin } = require("./middleware/auth");
 
@@ -64,8 +64,7 @@ app.use((err, req, res, next) => {
   res.status(err.status || 500).json({ error: err.message || "Internal server error" });
 });
 
-mongoose
-  .connect(process.env.MONGODB_URI)
+connectMongoDB()
   .then(() => {
     console.log("✅ MongoDB connected");
     httpServer.listen(PORT, () =>
