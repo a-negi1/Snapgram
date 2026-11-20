@@ -8,6 +8,7 @@ const reelSchema = new mongoose.Schema(
     videoURL:     { type: String, required: true },
     caption:      { type: String, default: "" },
     likes:        { type: [String], default: [] },
+    savedBy:      { type: [String], default: [] },
     likeCount:    { type: Number, default: 0 },
     commentCount: { type: Number, default: 0 },
   },
