@@ -1,3 +1,5 @@
+const { toggleLike, toggleMembership } = require("../models/membership");
+const rankedPage = require("./rankedPage");
 const express = require("express");
 const router = express.Router();
 const mongoose = require("mongoose");
@@ -281,196 +283,30 @@ function parseLimit(raw, defaultVal = 12, max = 30) {
   return Math.min(n, max);
 }
 
-function encodeCursor(payload) {
-  return Buffer.from(JSON.stringify(payload)).toString("base64url");
-}
-
-function decodeCursor(raw) {
-  try {
-    return JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
-  } catch {
-    return null;
-  }
-}
-
-router.get("/feed", authenticate, async (req, res) => {
+router.get("/feed", authenticate, async (req, res, next) => {
   try {
     const me = await User.findOne({ uid: req.user.uid });
-    const uids = [...new Set([req.user.uid, ...(me?.following || [])])].slice(0, 30);
-
-    const limit = parseLimit(req.query.limit);
-    const cursorParam = req.query.cursor || null;
-    const cursorData = cursorParam ? decodeCursor(cursorParam) : null;
-
-    const pipeline = [
-      {
-        $match: {
-          uid: { $in: uids },
-        },
-      },
-      {
-        $addFields: {
-          saveCount: { $size: "$savedBy" },
-          ageHours: {
-            $divide: [
-              { $subtract: [new Date(), "$createdAt"] },
-              3_600_000,
-            ],
-          },
-        },
-      },
-      {
-        $addFields: {
-          engagementScore: {
-            $add: [
-              { $multiply: ["$likeCount", 1] },
-              { $multiply: ["$commentCount", 2] },
-              { $multiply: ["$saveCount", 3] },
-            ],
-          },
-        },
-      },
-      {
-        $addFields: {
-          timePenalty: {
-            $multiply: [
-              { $add: ["$ageHours", 2] },
-              { $sqrt: { $add: ["$ageHours", 2] } },
-            ],
-          },
-        },
-      },
-      {
-        $addFields: {
-          feedScore: {
-            $cond: {
-              if: { $gt: ["$timePenalty", 0] },
-              then: { $divide: ["$engagementScore", "$timePenalty"] },
-              else: 0,
-            },
-          },
-        },
-      },
-    ];
-
-    if (cursorData) {
-      const { score: lastScore, date: lastDate, id: lastId } = cursorData;
-      pipeline.push({
-        $match: {
-          $or: [
-            { feedScore: { $lt: lastScore } },
-            { feedScore: lastScore, createdAt: { $lt: new Date(lastDate) } },
-            { feedScore: lastScore, createdAt: new Date(lastDate), _id: { $lt: new ObjectId(lastId) } },
-          ],
-        },
-      });
-    }
-
-    pipeline.push({ $sort: { feedScore: -1, createdAt: -1, _id: -1 } });
-    pipeline.push({ $limit: limit });
-    pipeline.push({ $project: { ageHours: 0, engagementScore: 0, timePenalty: 0 } });
-
-    const data = await Post.aggregate(pipeline);
-
-    let nextCursor = null;
-    if (data.length === limit) {
-      const last = data[data.length - 1];
-      nextCursor = encodeCursor({
-        score: last.feedScore,
-        date: last.createdAt,
-        id: String(last._id),
-      });
-    }
-
-    const hasMore = data.length === limit;
-    data.forEach((d) => delete d.feedScore);
-
-    res.json({ data, nextCursor, hasMore });
+    const uids = [...new Set([req.user.uid, ...(me?.following || [])])];
+    res.json(await rankedPage(Post, {
+      limit: parseLimit(req.query.limit),
+      cursor: req.query.cursor,
+      filter: { uid: { $in: uids } },
+      includeSaves: true,
+    }));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 
-router.get("/explore", authenticate, async (req, res) => {
+router.get("/explore", authenticate, async (req, res, next) => {
   try {
-    const limit = parseLimit(req.query.limit);
-    const cursorParam = req.query.cursor || null;
-    const cursorData = cursorParam ? decodeCursor(cursorParam) : null;
-
-    const pipeline = [
-      {
-        $addFields: {
-          saveCount: { $size: "$savedBy" },
-          ageHours: {
-            $divide: [{ $subtract: [new Date(), "$createdAt"] }, 3_600_000],
-          },
-        },
-      },
-      {
-        $addFields: {
-          engagementScore: {
-            $add: [
-              { $multiply: ["$likeCount", 1] },
-              { $multiply: ["$commentCount", 2] },
-              { $multiply: ["$saveCount", 3] },
-            ],
-          },
-        },
-      },
-      {
-        $addFields: {
-          timePenalty: {
-            $multiply: [
-              { $add: ["$ageHours", 2] },
-              { $sqrt: { $add: ["$ageHours", 2] } },
-            ],
-          },
-        },
-      },
-      {
-        $addFields: {
-          feedScore: {
-            $cond: {
-              if: { $gt: ["$timePenalty", 0] },
-              then: { $divide: ["$engagementScore", "$timePenalty"] },
-              else: 0,
-            },
-          },
-        },
-      },
-    ];
-
-    if (cursorData) {
-      const { score: lastScore, date: lastDate, id: lastId } = cursorData;
-      pipeline.push({
-        $match: {
-          $or: [
-            { feedScore: { $lt: lastScore } },
-            { feedScore: lastScore, createdAt: { $lt: new Date(lastDate) } },
-            { feedScore: lastScore, createdAt: new Date(lastDate), _id: { $lt: new ObjectId(lastId) } },
-          ],
-        },
-      });
-    }
-
-    pipeline.push({ $sort: { feedScore: -1, createdAt: -1, _id: -1 } });
-    pipeline.push({ $limit: limit });
-    pipeline.push({ $project: { ageHours: 0, engagementScore: 0, timePenalty: 0 } });
-
-    const data = await Post.aggregate(pipeline);
-
-    let nextCursor = null;
-    if (data.length === limit) {
-      const last = data[data.length - 1];
-      nextCursor = encodeCursor({ score: last.feedScore, date: last.createdAt, id: String(last._id) });
-    }
-
-    const hasMore = data.length === limit;
-    data.forEach((d) => delete d.feedScore);
-
-    res.json({ data, nextCursor, hasMore });
+    res.json(await rankedPage(Post, {
+      limit: parseLimit(req.query.limit),
+      cursor: req.query.cursor,
+      includeSaves: true,
+    }));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    next(err);
   }
 });
 
@@ -484,7 +320,7 @@ router.get("/saved", authenticate, async (req, res) => {
     if (cursor) query._id = { $lt: new ObjectId(cursor) };
 
     const data = await Post.find(query)
-      .sort({ createdAt: -1 })
+      .sort({ _id: -1 })
       .limit(limit);
 
     const nextCursor = data.length === limit ? data[data.length - 1]._id : null;
@@ -506,7 +342,7 @@ router.get("/user/:uid", authenticate, async (req, res) => {
     if (cursor) query._id = { $lt: new ObjectId(cursor) };
 
     const data = await Post.find(query)
-      .sort({ createdAt: -1 })
+      .sort({ _id: -1 })
       .limit(limit);
 
     const nextCursor = data.length === limit ? data[data.length - 1]._id : null;
@@ -563,16 +399,12 @@ router.delete("/:id", authenticate, async (req, res) => {
 
 router.post("/:id/like", authenticate, async (req, res) => {
   try {
-    const post = await Post.findById(req.params.id);
-    if (!post) return res.status(404).json({ error: "Post not found" });
-
     const uid = req.user.uid;
-    const alreadyLiked = post.likes.includes(uid);
+    const post = await toggleLike(Post, req.params.id, uid);
+    if (!post) return res.status(404).json({ error: "Post not found" });
+    const liked = post.likes.includes(uid);
 
-    if (alreadyLiked) {
-      post.likes.pull(uid);
-      post.likeCount = Math.max(0, post.likeCount - 1);
-
+    if (!liked) {
       if (post.uid !== uid) {
         await Notification.deleteMany({
           toUid: post.uid,
@@ -582,8 +414,6 @@ router.post("/:id/like", authenticate, async (req, res) => {
         });
       }
     } else {
-      post.likes.addToSet(uid);
-      post.likeCount = post.likes.length;
       if (post.uid !== uid) {
         const me = await User.findOne({ uid });
         const notifFilter = { toUid: post.uid, fromUid: uid, type: "like", postId: post._id };
@@ -592,7 +422,7 @@ router.post("/:id/like", authenticate, async (req, res) => {
         const notif = await Notification.create({
           toUid: post.uid,
           fromUid: uid,
-          fromUsername: me?.username || req.body.username || "user",
+          fromUsername: me?.username || req.body?.username || "user",
           fromPhotoURL: me?.photoURL || "",
           type: "like",
           postId: post._id,
@@ -602,7 +432,6 @@ router.post("/:id/like", authenticate, async (req, res) => {
         req.app.io.to(post.uid).emit("notification", notif);
       }
     }
-    await post.save();
 
     req.app.io.emit("post-updated", {
       postId: post._id.toString(),
@@ -610,7 +439,7 @@ router.post("/:id/like", authenticate, async (req, res) => {
       likes: post.likes,
     });
 
-    res.json({ liked: !alreadyLiked, likeCount: post.likeCount });
+    res.json({ liked, likeCount: post.likeCount });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -618,17 +447,12 @@ router.post("/:id/like", authenticate, async (req, res) => {
 
 router.post("/:id/save", authenticate, async (req, res) => {
   try {
-    const post = await Post.findById(req.params.id);
-    if (!post) return res.status(404).json({ error: "Post not found" });
     const uid = req.user.uid;
-    const alreadySaved = post.savedBy.includes(uid);
-    if (alreadySaved) {
-      post.savedBy.pull(uid);
-    } else {
-      post.savedBy.addToSet(uid);
-    }
-    await post.save();
-    res.json({ saved: !alreadySaved });
+    const post = await Post.findByIdAndUpdate(req.params.id, [
+      toggleMembership("savedBy", uid),
+    ], { new: true });
+    if (!post) return res.status(404).json({ error: "Post not found" });
+    res.json({ saved: post.savedBy.includes(uid) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

@@ -109,7 +109,7 @@ router.get("/suggestions", authenticate, async (req, res) => {
     const query = { uid: { $nin: exclude } };
     if (cursor) query._id = { $gt: new ObjectId(cursor) };
 
-    const data = await User.find(query).limit(10);
+    const data = await User.find(query).sort({ _id: 1 }).limit(10);
 
     const nextCursor = data.length === 10 ? data[data.length - 1]._id : null;
     const hasMore = data.length === 10;
@@ -191,7 +191,7 @@ router.get("/:uid/followers", authenticate, async (req, res) => {
     const query = { uid: { $in: target.followers } };
     if (cursor) query._id = { $gt: new ObjectId(cursor) };
 
-    const data = await User.find(query).limit(limit);
+    const data = await User.find(query).sort({ _id: 1 }).limit(limit);
 
     const nextCursor = data.length === limit ? data[data.length - 1]._id : null;
     const hasMore = data.length === limit;
@@ -213,7 +213,7 @@ router.get("/:uid/following", authenticate, async (req, res) => {
     const query = { uid: { $in: target.following } };
     if (cursor) query._id = { $gt: new ObjectId(cursor) };
 
-    const data = await User.find(query).limit(limit);
+    const data = await User.find(query).sort({ _id: 1 }).limit(limit);
 
     const nextCursor = data.length === limit ? data[data.length - 1]._id : null;
     const hasMore = data.length === limit;

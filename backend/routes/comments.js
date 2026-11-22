@@ -114,7 +114,7 @@ function getThumbURL(post) {
 
 router.get("/:postId", authenticate, async (req, res) => {
   try {
-    const limit = Math.min(parseInt(req.query.limit) || 20, 50);
+    const limit = Math.max(1, Math.min(parseInt(req.query.limit) || 20, 50));
     const cursor = req.query.cursor || null;
 
     const query = { postId: req.params.postId };
@@ -123,13 +123,13 @@ router.get("/:postId", authenticate, async (req, res) => {
     }
 
     const data = await Comment.find(query)
-      .sort({ createdAt: cursor ? -1 : 1 })
-      .limit(limit);
+      .sort({ _id: -1 })
+      .limit(limit + 1);
 
-    const ordered = cursor ? data.reverse() : data;
-
-    const nextCursor = data.length === limit ? ordered[0]._id : null;
-    const hasMore = data.length === limit;
+    const hasMore = data.length > limit;
+    if (hasMore) data.pop();
+    const ordered = data.reverse();
+    const nextCursor = hasMore ? ordered[0]._id : null;
 
     res.json({ data: ordered, nextCursor, hasMore });
   } catch (err) {
@@ -190,7 +190,7 @@ if (post.uid !== req.user.uid) {
       req.app.io.to(post.uid).emit("notification", notif);
     }
 
-    res.status(201).json(comment);
+    res.status(201).json({ ...comment.toObject(), commentCount: updatedPost.commentCount });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -245,7 +245,7 @@ router.post("/reel/:reelId", authenticate, async (req, res) => {
       commentCount: updatedReel.commentCount,
     });
 
-    res.status(201).json(comment);
+    res.status(201).json({ ...comment.toObject(), commentCount: updatedReel.commentCount });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
