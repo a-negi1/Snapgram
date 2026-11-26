@@ -81,7 +81,7 @@ export default function ReelsPage({ currentUser, currentUserProfile, onProfileCl
 
   return (
     <div className="reels-feed">
-      {visibleReels.length === 0 && !loading && (
+      {visibleReels.length === 0 && !loading && !error && (
         <div className="reel-empty-state">
           <div style={{ fontSize: 64, marginBottom: 16 }}>🎬</div>
           <h2 style={{ color: "white", marginBottom: 8 }}>No Reels Yet</h2>
@@ -93,7 +93,7 @@ export default function ReelsPage({ currentUser, currentUserProfile, onProfileCl
 
       {error && (
         <div style={{ color: "#ed4956", textAlign: "center", padding: 24 }}>
-          {error}
+          {error} <button onClick={loadMore}>Retry</button>
         </div>
       )}
 

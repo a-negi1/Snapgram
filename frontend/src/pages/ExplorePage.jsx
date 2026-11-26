@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import { apiFetch } from "../api";
 import Avatar from "../components/Avatar.jsx";
 import PostCard from "../components/PostCard.jsx";
@@ -10,6 +10,7 @@ function SkeletonGridItem() {
 }
 
 export default function ExplorePage({ currentUser, currentUserProfile, onProfileClick, onActivePostChange }) {
+  const searchRequest = useRef(0);
   const [searchVal, setSearchVal] = useState("");
   const [users, setUsers] = useState([]);
   const [searching, setSearching] = useState(false);
@@ -33,16 +34,18 @@ const exploreFetchFn = useCallback(
   } = useCursorPagination(exploreFetchFn);
 
   async function searchUsers(val) {
+    const request = ++searchRequest.current;
     setSearchVal(val);
-    if (!val.trim()) { setUsers([]); return; }
+    setUsers([]);
+    if (!val.trim()) { setSearching(false); return; }
     setSearching(true);
     try {
       const results = await apiFetch(`/api/users/search?q=${encodeURIComponent(val)}`);
-      setUsers(results);
+      if (request === searchRequest.current) setUsers(results);
     } catch (e) {
       console.error(e);
     }
-    setSearching(false);
+    if (request === searchRequest.current) setSearching(false);
   }
 
   return (
@@ -58,7 +61,7 @@ const exploreFetchFn = useCallback(
         />
         {searchVal && (
           <button
-            onClick={() => { setSearchVal(""); setUsers([]); }}
+            onClick={() => { searchUsers(""); }}
             style={{ background: "none", border: "none", cursor: "pointer", color: "var(--dark-gray)", fontSize: 18, lineHeight: 1, padding: "0 4px" }}
           >×</button>
         )}
@@ -69,7 +72,7 @@ const exploreFetchFn = useCallback(
           {searching && <div style={{ color: "var(--dark-gray)", padding: "8px 0" }}>Searching…</div>}
           {users.map((u) => (
             <div key={u._id} className="suggestion-item" style={{ cursor: "pointer" }}
-              onClick={() => { onProfileClick(u.uid); setSearchVal(""); setUsers([]); }}>
+              onClick={() => { onProfileClick(u.uid); searchUsers(""); }}>
               <Avatar src={u.photoURL} name={u.username} size={44} />
               <div className="suggestion-info">
                 <div className="suggestion-username">{u.username}</div>

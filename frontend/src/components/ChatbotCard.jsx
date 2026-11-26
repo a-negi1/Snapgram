@@ -126,9 +126,11 @@ export default function ChatbotCard({ open, onClose, isMobile, activePost, page,
   }, [messages, loading]);
 
 
-  useEffect(() => {
+  const [previousOpen, setPreviousOpen] = useState(open);
+  if (previousOpen !== open) {
+    setPreviousOpen(open);
     if (!open) setPendingScreenshot(null);
-  }, [open]);
+  }
 
   const handleScreenshot = useCallback(async () => {
     if (capturing || loading) return;
@@ -193,7 +195,7 @@ export default function ChatbotCard({ open, onClose, isMobile, activePost, page,
       const botMsg = { role: "assistant", content: reply };
       setMessages((prev) => [...prev, botMsg]);
       setApiHistory((prev) => [...prev, { role: "assistant", content: reply }]);
-    } catch (err) {
+    } catch {
       setError("Failed to get response. Please try again.");
     } finally {
       setLoading(false);

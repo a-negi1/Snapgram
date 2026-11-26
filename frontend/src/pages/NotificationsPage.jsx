@@ -11,7 +11,7 @@ export default function NotificationsPage({ currentUser, onProfileClick }) {
     (cursor) =>
       apiFetch(`/api/notifications?limit=20${cursor ? `&cursor=${cursor}` : ""}`),
 
-    [currentUser?.uid]
+    []
   );
 
   const {
@@ -28,22 +28,25 @@ export default function NotificationsPage({ currentUser, onProfileClick }) {
   useEffect(() => {
     if (!currentUser) return;
     apiFetch("/api/notifications/mark-read", { method: "PUT" }).catch(() => { });
-  }, [currentUser?.uid]);
+  }, [currentUser]);
 
   useEffect(() => {
     if (!currentUser) return;
+    let active = true;
     let sock;
+    function onNotification() {
+      reset();
+      apiFetch("/api/notifications/mark-read", { method: "PUT" }).catch(console.error);
+    }
     getSocket().then((s) => {
+      if (!active) return;
       sock = s;
-      s.on("notification", (notif) => {
-
-        reset();
-        apiFetch("/api/notifications/mark-read", { method: "PUT" }).catch(() => { });
-      });
+      sock.on("notification", onNotification);
     });
 
     return () => {
-      if (sock) sock.off("notification");
+      active = false;
+      sock?.off("notification", onNotification);
     };
   }, [currentUser, reset]);
 

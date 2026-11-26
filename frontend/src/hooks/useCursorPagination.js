@@ -9,6 +9,7 @@ export function useCursorPagination(fetchFn) {
 
   const nextCursorRef = useRef(null);
   const fetchingRef = useRef(false);
+  const generationRef = useRef(0);
   const fetchFnRef = useRef(fetchFn);
   useEffect(() => { fetchFnRef.current = fetchFn; }, [fetchFn]);
 
@@ -21,6 +22,7 @@ export function useCursorPagination(fetchFn) {
   const doFetch = useCallback(async (cursor, isInitial) => {
     if (fetchingRef.current) return;
     fetchingRef.current = true;
+    const generation = generationRef.current;
     setError(null);
 
     if (isInitial) {
@@ -31,6 +33,7 @@ export function useCursorPagination(fetchFn) {
 
     try {
       const result = await fetchFnRef.current(cursor);
+      if (generation !== generationRef.current) return;
       const { data = [], nextCursor = null, hasMore: more = false } = result || {};
 
       setItems((prev) => {
@@ -43,22 +46,17 @@ export function useCursorPagination(fetchFn) {
       nextCursorRef.current = nextCursor;
       setHasMore(more);
     } catch (err) {
+      if (generation !== generationRef.current) return;
       console.error("[useCursorPagination] fetch error:", err);
       setError(err.message || "Failed to load. Tap to retry.");
     } finally {
-      if (isInitial) setLoading(false);
-      else setLoadingMore(false);
-      fetchingRef.current = false;
+      if (generation === generationRef.current) {
+        setLoading(false);
+        setLoadingMore(false);
+        fetchingRef.current = false;
+      }
     }
   }, []);
-
-  useEffect(() => {
-    nextCursorRef.current = null;
-    setItems([]);
-    setHasMore(true);
-    setError(null);
-    doFetch(null, true);
-  }, [fetchFn]);
 
   const loadMore = useCallback(() => {
     if (!hasMore || fetchingRef.current) return;
@@ -66,6 +64,8 @@ export function useCursorPagination(fetchFn) {
   }, [hasMore, doFetch]);
 
   const reset = useCallback(() => {
+    generationRef.current++;
+    setLoadingMore(false);
     nextCursorRef.current = null;
     setItems([]);
     setHasMore(true);
@@ -74,6 +74,13 @@ export function useCursorPagination(fetchFn) {
     doFetch(null, true);
   }, [doFetch]);
 
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => { if (active) reset(); });
+    const invalidate = () => { generationRef.current++; };
+    return () => { active = false; invalidate(); };
+  }, [fetchFn, reset]);
 
   const updateItem = useCallback((id, patch) => {
     setItems((prev) =>
@@ -85,7 +92,7 @@ export function useCursorPagination(fetchFn) {
 
 
   useEffect(() => {
-    if (!sentinelEl || !hasMore) return;
+    if (!sentinelEl || !hasMore || loading || loadingMore || error) return;
 
     const observer = new IntersectionObserver(
       ([entry]) => {
@@ -97,7 +104,7 @@ export function useCursorPagination(fetchFn) {
     );
     observer.observe(sentinelEl);
     return () => observer.disconnect();
-  }, [sentinelEl, hasMore, doFetch]);
+  }, [sentinelEl, hasMore, loading, loadingMore, error, doFetch]);
 
   return {
     items,

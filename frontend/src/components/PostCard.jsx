@@ -41,14 +41,14 @@ export default function PostCard({ post, currentUser, currentUserProfile, onProf
     const clientY = e.clientY ?? e.touches?.[0]?.clientY ?? 0;
     const x = clientX - (rect?.left || 0);
     const y = clientY - (rect?.top || 0);
-    setHeartBurst({ x, y, key: Date.now() });
+    setHeartBurst({ x, y, key: e.timeStamp });
     setTimeout(() => setHeartBurst(null), 750);
     if (!liked) toggleLike();
   }
 
   function handleMediaTap(e) {
-    const now = Date.now();
-    if (now - lastTap.current < 300) {
+    const now = e.timeStamp;
+    if (lastTap.current && now - lastTap.current < 300) {
       handleDoubleTap(e);
       lastTap.current = 0;
     } else {
@@ -139,7 +139,7 @@ export default function PostCard({ post, currentUser, currentUserProfile, onProf
       toast.dismiss(toastId);
       setComment("");
       setComments((prev) => [...prev, newComment]);
-      setCommentCount((c) => c + 1);
+      setCommentCount((count) => Math.max(count, newComment.commentCount ?? count + 1));
     } catch (e) {
       if (e?.status === 422) {
 
@@ -158,7 +158,7 @@ export default function PostCard({ post, currentUser, currentUserProfile, onProf
       const res = await apiFetch(`/api/comments/${post._id}?limit=20`);
       const { data = [], nextCursor = null, hasMore: more = false } = res;
       setComments(data);
-      setCommentsOldestId(data.length > 0 ? data[0]._id : null);
+      setCommentsOldestId(nextCursor);
       setCommentsHasMore(more);
       setCommentsError(null);
     } catch (e) {
@@ -180,7 +180,7 @@ export default function PostCard({ post, currentUser, currentUserProfile, onProf
         const fresh = data.filter((c) => !existingIds.has(String(c._id)));
         return [...fresh, ...prev];
       });
-      if (data.length > 0) setCommentsOldestId(data[0]._id);
+      setCommentsOldestId(nextCursor);
       setCommentsHasMore(more);
     } catch (e) {
       console.error(e);
@@ -204,7 +204,7 @@ export default function PostCard({ post, currentUser, currentUserProfile, onProf
     const text = post.caption ? `${post.username}: "${post.caption}"` : `Check this post by ${post.username} on Snapgram`;
     if (navigator.share) {
       try { await navigator.share({ title: "Snapgram Post", text, url }); return; }
-      catch { }
+      catch { /* Fall back to the share menu. */ }
     }
     setShowShareMenu((v) => !v);
   }
