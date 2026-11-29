@@ -1,11 +1,14 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef } from "react";
 import { apiFetch } from "../api";
 import { timeAgo } from "../utils";
 import { toast } from "../hooks/useToast";
 import Avatar from "./Avatar";
-import { HeartIcon, CommentIcon, ShareIcon, TrashIcon } from "./Icons";
+import { HeartIcon, CommentIcon, ShareIcon, TrashIcon, BookmarkIcon } from "./Icons";
 
-export default function ReelCard({ reel, currentUser, currentUserProfile, onProfileClick, onReelDeleted, onLikeSync }) {
+export default function ReelCard({ reel, currentUser, currentUserProfile, onProfileClick, onReelDeleted, onLikeSync, onSaveChange }) {
+  const [saved, setSaved] = useState(reel.savedBy?.includes(currentUser?.uid) ?? false);
+  const [saving, setSaving] = useState(false);
+  const savePending = useRef(false);
   const [liked, setLiked] = useState(reel.likes?.includes(currentUser?.uid));
   const [likeCount, setLikeCount] = useState(reel.likeCount || 0);
   const [commentCount, setCommentCount] = useState(reel.commentCount || 0);
@@ -35,7 +38,7 @@ export default function ReelCard({ reel, currentUser, currentUserProfile, onProf
         if (newCommentCount !== undefined) setCommentCount(newCommentCount);
       });
     }
-  }, [reel._id, currentUser?.uid]);
+  }, [reel._id, currentUser?.uid, onLikeSync]);
 
   useEffect(() => {
     const card = cardRef.current;
@@ -65,7 +68,7 @@ export default function ReelCard({ reel, currentUser, currentUserProfile, onProf
     } else {
       lastTap.current = now;
       setTimeout(() => {
-        if (Date.now() - lastTap.current >= 290) {
+        if (lastTap.current === now) {
           const newMuted = !muted;
           setMuted(newMuted);
           if (videoRef.current) videoRef.current.muted = newMuted;
@@ -101,6 +104,22 @@ export default function ReelCard({ reel, currentUser, currentUserProfile, onProf
     }
   }
 
+  async function toggleSave() {
+    if (!currentUser || savePending.current) return;
+    savePending.current = true;
+    setSaving(true);
+    try {
+      const result = await apiFetch(`/api/reels/${reel._id}/save`, { method: "POST" });
+      setSaved(result.saved);
+      onSaveChange?.(reel._id, result.saved);
+    } catch {
+      window.alert("Could not save this reel. Please try again.");
+    } finally {
+      savePending.current = false;
+      setSaving(false);
+    }
+  }
+
   async function deleteReel() {
     if (!window.confirm("Delete this reel?")) return;
     try {
@@ -115,10 +134,10 @@ export default function ReelCard({ reel, currentUser, currentUserProfile, onProf
     const url = reel.videoURL || window.location.href;
     if (navigator.share) {
       try { await navigator.share({ title: "Snapgram Reel", text: reel.caption || "", url }); return; }
-      catch { }
+      catch { /* Keep the current view available. */ }
     }
     try { await navigator.clipboard.writeText(url); }
-    catch { }
+    catch { return; }
     setShareCopied(true);
     setTimeout(() => setShareCopied(false), 2000);
   }
@@ -129,7 +148,7 @@ export default function ReelCard({ reel, currentUser, currentUserProfile, onProf
     try {
       const data = await apiFetch(`/api/comments/reel/${reel._id}`);
       setComments(data);
-    } catch { }
+    } catch { /* Keep the current view available. */ }
     setCommentsLoading(false);
   }
 
@@ -151,7 +170,7 @@ export default function ReelCard({ reel, currentUser, currentUserProfile, onProf
       toast.dismiss(toastId);
       setCommentText("");
       setComments((prev) => [...prev, newComment]);
-      setCommentCount((c) => c + 1);
+      setCommentCount((count) => Math.max(count, newComment.commentCount ?? count + 1));
     } catch (e) {
       if (e?.status === 422) {
 
@@ -226,6 +245,13 @@ export default function ReelCard({ reel, currentUser, currentUserProfile, onProf
               <ShareIcon />
             )}
             <span className="reel-action-count">{shareCopied ? "Copied!" : ""}</span>
+          </button>
+
+          <button className="reel-action-btn" onClick={toggleSave} disabled={saving}
+            aria-label={saved ? "Unsave reel" : "Save reel"} aria-pressed={saved}
+            title={saved ? "Unsave reel" : "Save reel"}>
+            <BookmarkIcon filled={saved} />
+            <span className="reel-action-count">{saved ? "Saved" : "Save"}</span>
           </button>
 
           {isOwner && (

@@ -3,6 +3,7 @@ import { apiFetch } from "../api";
 import { uploadToCloudinary } from "../utils";
 import Avatar from "../components/Avatar.jsx";
 import PostCard from "../components/PostCard.jsx";
+import SavedReels from "../components/SavedReels.jsx";
 import NewReelModal from "../components/NewReelModal.jsx";
 import { useCursorPagination } from "../hooks/useCursorPagination.js";
 
@@ -11,7 +12,8 @@ function SkeletonGridItem() {
 }
 
 export default function ProfilePage({ profileUid, currentUser, currentUserProfile, onProfileClick, onProfileUpdated, onActivePostChange, onProfileLoaded }) {
-  const [profile, setProfile] = useState(null);
+  const [profileError, setProfileError] = useState(null);
+  const [remoteProfile, setProfile] = useState(null);
   const [activeTab, setActiveTab] = useState("posts");
   const [following, setFollowing] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -26,10 +28,9 @@ export default function ProfilePage({ profileUid, currentUser, currentUserProfil
   const [editSaving, setEditSaving] = useState(false);
 
   const [followModalType, setFollowModalType] = useState(null);
-  const [followModalUsers, setFollowModalUsers] = useState([]);
-  const [modalLoading, setModalLoading] = useState(false);
-
   const isOwnProfile = currentUser?.uid === profileUid;
+
+  const profile = isOwnProfile ? currentUserProfile : remoteProfile;
 
   const postsFetchFn = useCallback(
     (cursor) =>
@@ -51,7 +52,7 @@ export default function ProfilePage({ profileUid, currentUser, currentUserProfil
   const savedFetchFn = useCallback(
     (cursor) =>
       apiFetch(`/api/posts/saved?limit=12${cursor ? `&cursor=${cursor}` : ""}`),
-    [currentUser?.uid]
+    []
   );
 
   const {
@@ -86,28 +87,12 @@ export default function ProfilePage({ profileUid, currentUser, currentUserProfil
   const [deletingReelId, setDeletingReelId] = useState(null);
 
   useEffect(() => {
-    setActiveTab("posts");
-    setProfile(null);
-    setLoading(true);
-  }, [profileUid]);
-
-  useEffect(() => {
-    if (activeTab === "saved" && savedPosts.length === 0) resetSaved();
-    if (activeTab === "reels" && reels.length === 0) resetReels();
-  }, [activeTab]);
-
-  useEffect(() => {
-    if (!profileUid || !isOwnProfile) return;
-    if (!currentUserProfile) { setLoading(true); return; }
-    setProfile(currentUserProfile);
-    setLoading(false);
-    onProfileLoaded?.(currentUserProfile);
-  }, [profileUid, isOwnProfile, currentUserProfile]);
+    if (isOwnProfile && currentUserProfile) onProfileLoaded?.(currentUserProfile);
+  }, [isOwnProfile, currentUserProfile, onProfileLoaded]);
 
   useEffect(() => {
     if (!profileUid || isOwnProfile) return;
-    setLoading(true);
-
+    let active = true;
     const fetchUser = () => apiFetch(`/api/users/${profileUid}`).catch(async () => {
       await new Promise((r) => setTimeout(r, 1500));
       return apiFetch(`/api/users/${profileUid}`);
@@ -115,13 +100,19 @@ export default function ProfilePage({ profileUid, currentUser, currentUserProfil
 
     fetchUser()
       .then((profileData) => {
+        if (!active) return;
         setProfile(profileData);
         setFollowing(currentUser && (profileData.followers || []).includes(currentUser.uid));
         setLoading(false);
         onProfileLoaded?.(profileData);
       })
-      .catch(console.error);
-  }, [profileUid, isOwnProfile, currentUser]);
+      .catch((err) => {
+        if (!active) return;
+        setProfileError(err.status === 404 ? "User not found" : "Could not load profile");
+        setLoading(false);
+      });
+    return () => { active = false; };
+  }, [profileUid, isOwnProfile, currentUser, onProfileLoaded]);
 
   async function toggleFollow() {
     if (!currentUser || !profile) return;
@@ -184,18 +175,6 @@ export default function ProfilePage({ profileUid, currentUser, currentUserProfil
     setEditSaving(false);
   }
 
-  async function openFollowModal(type) {
-    setFollowModalType(type);
-    setModalLoading(true);
-    try {
-      const res = await apiFetch(`/api/users/${profileUid}/${type}`);
-      setFollowModalUsers(res.data || res);
-    } catch (e) {
-      console.error(e);
-    }
-    setModalLoading(false);
-  }
-
   const displayPosts = activeTab === "saved" ? savedPosts : posts;
   const displayLoading = activeTab === "saved" ? savedLoading : postsLoading;
   const displayLoadingMore = activeTab === "saved" ? savedLoadingMore : postsLoadingMore;
@@ -210,14 +189,14 @@ export default function ProfilePage({ profileUid, currentUser, currentUserProfil
     try {
       await apiFetch(`/api/reels/${reelId}`, { method: "DELETE" });
       resetReels();
-    } catch (e) {
+    } catch {
       alert("Failed to delete reel.");
     }
     setDeletingReelId(null);
   }
 
-  if (loading) return <div className="loading-spinner">Loading profile…</div>;
-  if (!profile) return <div className="empty-state"><h3>User not found</h3></div>;
+  if (isOwnProfile ? !currentUserProfile : loading) return <div className="loading-spinner">Loading profile…</div>;
+  if (!profile) return <div className="empty-state"><h3>{profileError || "User not found"}</h3></div>;
 
   const isOwn = currentUser?.uid === profileUid;
 
@@ -248,10 +227,10 @@ export default function ProfilePage({ profileUid, currentUser, currentUserProfil
             </div>
             <div className="profile-stats">
               <div className="profile-stat"><strong>{profile.postCount ?? (postsHasMore ? `${posts.length}+` : posts.length)}</strong> posts</div>
-              <div className="profile-stat" style={{ cursor: "pointer" }} onClick={() => openFollowModal("followers")}>
+              <div className="profile-stat" style={{ cursor: "pointer" }} onClick={() => setFollowModalType("followers")}>
                 <strong>{(profile.followers || []).length}</strong> followers
               </div>
-              <div className="profile-stat" style={{ cursor: "pointer" }} onClick={() => openFollowModal("following")}>
+              <div className="profile-stat" style={{ cursor: "pointer" }} onClick={() => setFollowModalType("following")}>
                 <strong>{(profile.following || []).length}</strong> following
               </div>
             </div>
@@ -274,7 +253,13 @@ export default function ProfilePage({ profileUid, currentUser, currentUserProfil
           )}
         </div>
 
-        {activeTab === "reels" ? (
+        {isOwn && activeTab === "saved" ? (
+          <SavedReels currentUser={currentUser} currentUserProfile={currentUserProfile} onProfileClick={onProfileClick}
+            posts={savedPosts} postsLoading={savedLoading} postsLoadingMore={savedLoadingMore}
+            postsHasMore={savedHasMore} postsError={savedError} loadMorePosts={savedLoadMore}
+            postsSentinelRef={savedSentinelRef}
+            onPostClick={(post) => { setLightboxPost(post); onActivePostChange?.(post); }} />
+        ) : activeTab === "reels" ? (
           <>
             {isOwn && (
               <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
@@ -416,7 +401,7 @@ export default function ProfilePage({ profileUid, currentUser, currentUserProfil
               currentUser={currentUser}
               currentUserProfile={currentUserProfile}
               onProfileClick={(uid) => { setLightboxPost(null); onActivePostChange?.(null); onProfileClick(uid); }}
-              onPostDeleted={(id) => {
+              onPostDeleted={() => {
                 resetPosts();
                 resetSaved();
                 setLightboxPost(null);
@@ -473,29 +458,37 @@ export default function ProfilePage({ profileUid, currentUser, currentUserProfil
               <button className="modal-close" onClick={() => setFollowModalType(null)}>×</button>
             </div>
             <div className="modal-body" style={{ padding: 0, maxHeight: "60vh", overflowY: "auto" }}>
-              {modalLoading ? (
-                <div className="loading-spinner">Loading...</div>
-              ) : followModalUsers.length === 0 ? (
-                <div className="empty-state" style={{ padding: "30px 20px" }}>No users yet</div>
-              ) : (
-                <div style={{ padding: 16 }}>
-                  {followModalUsers.map((u) => (
-                    <div key={u._id} className="suggestion-item" style={{ cursor: "pointer" }}
-                      onClick={() => { setFollowModalType(null); onProfileClick(u.uid); }}>
-                      <Avatar src={u.photoURL} name={u.username} size={44} />
-                      <div className="suggestion-info">
-                        <div className="suggestion-username">{u.username}</div>
-                        <div className="suggestion-sub">{u.displayName}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <FollowList profileUid={profileUid} type={followModalType}
+                onSelect={(uid) => { setFollowModalType(null); onProfileClick(uid); }} />
             </div>
           </div>
         </div>
       )}
     </>
+  );
+}
+
+function FollowList({ profileUid, type, onSelect }) {
+  const fetchUsers = useCallback((cursor) =>
+    apiFetch(`/api/users/${profileUid}/${type}${cursor ? `?cursor=${cursor}` : ""}`),
+  [profileUid, type]);
+  const { items, loading, loadingMore, hasMore, error, loadMore, sentinelRef } = useCursorPagination(fetchUsers);
+  return (
+    <div style={{ padding: 16 }}>
+      {items.map((user) => (
+        <div key={user._id} className="suggestion-item" style={{ cursor: "pointer" }} onClick={() => onSelect(user.uid)}>
+          <Avatar src={user.photoURL} name={user.username} size={44} />
+          <div className="suggestion-info">
+            <div className="suggestion-username">{user.username}</div>
+            <div className="suggestion-sub">{user.displayName}</div>
+          </div>
+        </div>
+      ))}
+      {(loading || loadingMore) && <div className="loading-spinner">Loading...</div>}
+      {!loading && !error && items.length === 0 && <div className="empty-state">No users yet</div>}
+      {hasMore && <div ref={sentinelRef} style={{ height: 1 }} />}
+      {error && <button onClick={loadMore}>Failed to load. Tap to retry</button>}
+    </div>
   );
 }
 
