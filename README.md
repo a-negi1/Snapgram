@@ -8,17 +8,17 @@ Snapgram is a **full-stack Instagram-like social media platform** with the follo
 
 | Feature | Description |
 |---|---|
-| 📸 Posts | Image & video posts with AI-generated captions |
-| 🎞️ Reels | Short-form vertical video feed |
-| 📖 Stories | 24-hour expiring image stories |
-| 🔔 Notifications | Real-time push notifications (like, comment, follow) |
-| 🔍 Explore | Discover trending posts/users |
-| 💾 Save | Bookmark posts for later |
-| 👥 Follow System | Follow/unfollow users, followers/following lists |
-|  AI Captions | Groq LLaMA 4 vision model auto-generates captions |
-| 🛡️ Content Moderation | AI two-stage image scan before every post/reel goes live,AI text moderation on every comment |
-| 🤖 Snap AI Chatbot | In-app AI assistant powered by Groq GPT-oss 20B |
-| 🌙 Dark Mode | Persistent dark/light mode toggle |
+|  Posts | Image & video posts with AI-generated captions |
+|  Reels | Short-form vertical video feed |
+|  Stories | 24-hour expiring image stories |
+|  Notifications | Real-time push notifications (like, comment, follow) |
+|  Explore | Discover trending posts/users |
+|  Save | Bookmark posts for later |
+|  Follow System | Follow/unfollow users, followers/following lists |
+|  AI Captions | Groq Qwen 3.8 vision model auto-generates captions |
+|  Content Moderation | AI two-stage image scan before every post/reel goes live,AI text moderation on every comment |
+|  Snap AI Chatbot | In-app AI assistant powered by Groq GPT-oss 20B |
+|  Dark Mode | Persistent dark/light mode toggle |
 
 ---
 
@@ -42,7 +42,7 @@ Snapgram is a **full-stack Instagram-like social media platform** with the follo
 | Database | MongoDB (via Mongoose v8) |
 | Auth Server | Firebase Admin SDK v12 |
 | Real-Time | Socket.IO v4 |
-| AI Integration | Groq SDK (Qwen 3.6 27B + GPT-oss 20B) |
+| AI Integration | Groq SDK (Qwen 3.8 27B + GPT-oss 20B) |
 | Media Storage | Cloudinary (via URL — client-side upload) |
 | Logging | Morgan |
 | Config | dotenv |
@@ -78,7 +78,7 @@ graph TB
         Firebase["Firebase Auth\n(Identity Provider)"]
         MongoDB["MongoDB Atlas\n(Primary DB)"]
         Cloudinary["Cloudinary\n(Media Storage)"]
-        Groq["Groq API\nQwen 3.6 27B (Caption + Moderation)\nGPT-oss 20B (Chat + Guard)"]
+        Groq["Groq API\nQwen 3.8 27B (Caption + Moderation)\nGPT-oss 20B (Chat + Guard)"]
     end
 
     FBClient -->|"OAuth / Email sign-in"| Firebase
@@ -360,7 +360,7 @@ erDiagram
 | `DELETE` | `/:id` | ✅ | Delete a post (owner only) |
 | `POST` | `/:id/like` | ✅ | Toggle like on a post |
 | `POST` | `/:id/save` | ✅ | Toggle save/bookmark on a post |
-| `POST` | `/generate-caption` | ✅ | AI caption from image (Groq LLaMA 4 Scout) |
+| `POST` | `/generate-caption` | ✅ | AI caption from image (Groq Qwen 3.8 27B) |
 | `POST` | `/moderate-image` | ✅ | Two-stage AI safety scan; deletes blocked image from Cloudinary; returns 422 if unsafe |
 
 ### Comments — `/api/comments`
@@ -577,7 +577,7 @@ sequenceDiagram
 
     Frontend->>Backend: POST /api/posts/moderate-image { imageURL }
     Note over Backend,Groq: Stage 1 — Vision model describes the image
-    Backend->>Groq: LLaMA 4 Scout 17B (image_url + describe prompt)
+    Backend->>Groq: Qwen 3.8 27B (image_url + describe prompt)
     Groq-->>Backend: Plain-text description of image content
 
     Note over Backend,Groq: Stage 2 — Text classifier decides safe / unsafe
@@ -620,7 +620,7 @@ Groq returns "unsafe" → image deleted from Cloudinary → 422 blocked
 
 | Stage | Model | Purpose |
 |---|---|---|
-| **1 — Vision** | LLaMA 4 Scout 17B | Converts image pixels into a detailed text description |
+| **1 — Vision** | Qwen 3.8 27B | Converts image pixels into a detailed text description |
 | **2 — Guard** | GPT-oss 20B | Classifies the description against a strict system prompt |
 
 Using a text classifier in stage 2 (instead of a guard model directly on the image) gives full control over the blocking rules via the system prompt and produces a consistent, parseable output format.
@@ -648,7 +648,7 @@ Groq: GPT-oss 20B + strict system prompt
 
 ### What Gets Blocked vs. Allowed
 
-| 🚫 Blocked | ✅ Allowed |
+|  Blocked |  Allowed |
 |---|---|
 | Racial, ethnic, religious slurs | Harsh criticism of content ("this is terrible") |
 | Direct threats of violence | Strong negative opinions ("worst reel I've seen") |
@@ -668,7 +668,7 @@ This is intentionally different from image moderation (which is fail-closed), be
 
 | | Image Moderation | Comment Moderation |
 |---|---|---|
-| **Model** | Qwen 3.6 27B → GPT-oss 20B | GPT-oss 20B only |
+| **Model** | Qwen 3.8 27B → GPT-oss 20B | GPT-oss 20B only |
 | **Stages** | 2 (vision describe + text classify) | 1 (direct text classify) |
 | **On Groq failure** | 🚫 Fail-closed (block upload) | ✅ Fail-open (allow comment) |
 | **On block** | Delete image from Cloudinary + 422 | 422 only (nothing to delete) |
@@ -797,7 +797,7 @@ App
 | **Feed Score** | Computed at query time (aggregation) | No need for background jobs; always fresh scores |
 | **Stories TTL** | MongoDB TTL index on `createdAt` | Zero-maintenance 24h auto-deletion |
 | **Routing** | State-machine in `App.jsx` | Simpler than React Router for an SPA with few views |
-| **AI Captions** | Groq LLaMA 4 Scout 17B | Fast inference, free tier, vision-capable |
+| **AI Captions** | Groq Qwen 3.8 27B | Fast inference, free tier, vision-capable |
 | **Content Moderation** | Two-stage image pipeline (fail-closed) + single-stage comment pipeline (fail-open) | Images cleaned from Cloudinary on block; comments fail-open so outages don’t break commenting |
 | **AI Chatbot** | Groq GPT-oss 20B | Lightweight chat model; 20-message rolling context window; platform-aware system prompt; chain-of-thought stripped via `stripThink()` |
 | **Double-tap to Like** | `onClick` + 300ms tap gap (vs `onDoubleClick`) | Native `dblclick` doesn't fire on mobile touch — manual tap tracking works across all devices |

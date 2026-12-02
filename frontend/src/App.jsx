@@ -4,6 +4,8 @@ import { auth } from "./firebase";
 import { apiFetch } from "./api";
 import { getSocket, disconnectSocket } from "./socket";
 import "./App.css";
+import "./design.css";
+import Brand from "./components/Brand.jsx";
 
 import { HomeIcon, SearchIcon, PlusIcon, HeartIcon, LogoutIcon, MoonIcon, SunIcon, ReelIcon } from "./components/Icons.jsx";
 import Avatar from "./components/Avatar.jsx";
@@ -27,6 +29,7 @@ export default function App() {
   const [page, setPage] = useState("home");
   const [viewingUid, setViewingUid] = useState(null);
   const [showNewPost, setShowNewPost] = useState(false);
+  const [reelRevision, setReelRevision] = useState(0);
   const [showNewReel, setShowNewReel] = useState(false);
   const [unreadNotifs, setUnreadNotifs] = useState(0);
   const [toastNotif, setToastNotif] = useState(null);
@@ -58,20 +61,23 @@ export default function App() {
     const unsub = onAuthStateChanged(auth, (user) => {
       setAuthUser(user);
       setAuthLoading(false);
-      if (!user) disconnectSocket();
+      if (!user) { disconnectSocket(); setCurrentUserProfile(null); }
     });
     return unsub;
   }, []);
 
   useEffect(() => {
-    if (!authUser) { setCurrentUserProfile(null); return; }
+    if (!authUser) return;
+    let active = true;
     apiFetch("/api/users/me")
       .then((profile) => {
+        if (!active) return;
         if (profile && profile.uid) setCurrentUserProfile(profile);
         else setCurrentUserProfile(null);
       })
-      .catch(async () => {
-
+      .catch(async (err) => {
+        if (!active) return;
+        if (err.status !== 404) { setCurrentUserProfile(null); return; }
         try {
           const profile = await apiFetch("/api/users/me", {
             method: "POST",
@@ -84,12 +90,14 @@ export default function App() {
             }),
           });
 
+          if (!active) return;
           if (profile && profile.uid) setCurrentUserProfile(profile);
           else setCurrentUserProfile(null);
-        } catch (_) {
-          setCurrentUserProfile(null);
+        } catch {
+          if (active) setCurrentUserProfile(null);
         }
       });
+    return () => { active = false; };
   }, [authUser]);
 
   useEffect(() => {
@@ -99,58 +107,64 @@ export default function App() {
       Notification.requestPermission();
     }
 
+    let active = true;
     let sock;
 
     apiFetch("/api/notifications/unread-count")
-      .then((d) => setUnreadNotifs(d.count || 0))
+      .then((d) => { if (active) setUnreadNotifs(d.count || 0); })
       .catch(() => { });
 
+    function onNotification(notif) {
+
+      setUnreadNotifs((n) => n + 1);
+
+
+      setToastNotif(notif);
+      clearTimeout(toastTimer.current);
+      toastTimer.current = setTimeout(() => setToastNotif(null), 4500);
+
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(660, ctx.currentTime + 0.15);
+        gain.gain.setValueAtTime(0.25, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+        osc.start(ctx.currentTime);
+        osc.stop(ctx.currentTime + 0.4);
+      } catch { /* Audio can be unavailable. */ }
+
+      if ("Notification" in window && Notification.permission === "granted" && document.visibilityState !== "visible") {
+        const title = notif.type === "like"
+          ? `${notif.fromUsername} liked your post`
+          : notif.type === "comment"
+            ? `${notif.fromUsername} commented: "${notif.commentText || ""}"`
+            : `${notif.fromUsername} started following you`;
+
+        const n = new Notification("Snapgram", {
+          body: title,
+          icon: notif.fromPhotoURL || "/favicon.ico",
+          image: notif.postImageURL || undefined,
+          tag: notif._id || "snapgram-notif",
+        });
+        n.onclick = () => { window.focus(); };
+      }
+    }
+
     getSocket().then((s) => {
+      if (!active) return;
       sock = s;
-      s.on("notification", (notif) => {
-
-        setUnreadNotifs((n) => n + 1);
-
-
-        setToastNotif(notif);
-        clearTimeout(toastTimer.current);
-        toastTimer.current = setTimeout(() => setToastNotif(null), 4500);
-
-        try {
-          const ctx = new (window.AudioContext || window.webkitAudioContext)();
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.type = "sine";
-          osc.frequency.setValueAtTime(880, ctx.currentTime);
-          osc.frequency.exponentialRampToValueAtTime(660, ctx.currentTime + 0.15);
-          gain.gain.setValueAtTime(0.25, ctx.currentTime);
-          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
-          osc.start(ctx.currentTime);
-          osc.stop(ctx.currentTime + 0.4);
-        } catch (_) { }
-
-        if ("Notification" in window && Notification.permission === "granted" && document.visibilityState !== "visible") {
-          const title = notif.type === "like"
-            ? `${notif.fromUsername} liked your post`
-            : notif.type === "comment"
-              ? `${notif.fromUsername} commented: "${notif.commentText || ""}"`
-              : `${notif.fromUsername} started following you`;
-
-          const n = new Notification("Snapgram", {
-            body: title,
-            icon: notif.fromPhotoURL || "/favicon.ico",
-            image: notif.postImageURL || undefined,
-            tag: notif._id || "snapgram-notif",
-          });
-          n.onclick = () => { window.focus(); };
-        }
-      });
+      sock.on("notification", onNotification);
     });
 
     return () => {
-      if (sock) sock.off("notification");
+      active = false;
+      sock?.off("notification", onNotification);
+      clearTimeout(toastTimer.current);
     };
   }, [authUser]);
 
@@ -193,19 +207,7 @@ export default function App() {
     apiFetch("/api/notifications/mark-read", { method: "PUT" }).catch(() => { });
   }
 
-  if (authLoading) return (
-    <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#0a0a0f" }}>
-      <div style={{
-        fontFamily: "'Dancing Script', cursive",
-        fontSize: 42,
-        background: "linear-gradient(135deg, #f09433, #dc2743, #bc1888)",
-        WebkitBackgroundClip: "text",
-        WebkitTextFillColor: "transparent",
-        padding: "10px",
-        lineHeight: "1.2"
-      }}>Snapgram</div>
-    </div>
-  );
+  if (authLoading) return <div className="app-loading" role="status"><Brand /><span>Finding your world...</span></div>;
 
   if (!authUser) return <AuthPage onAuth={setAuthUser} onProfileLoaded={setCurrentUserProfile} />;
 
@@ -215,41 +217,41 @@ export default function App() {
   return (
     <div className="app-layout">
       { }
-      <nav className="bottom-nav">
-        <button className={`nav-item ${page === "home" ? "active" : ""}`} onClick={() => navigateTo("home")}>
+      <nav className="bottom-nav" aria-label="Main navigation">
+        <button aria-label="Home" className={`nav-item ${page === "home" ? "active" : ""}`} onClick={() => navigateTo("home")}>
           <HomeIcon filled={page === "home"} />
         </button>
-        <button className={`nav-item ${page === "explore" ? "active" : ""}`} onClick={() => navigateTo("explore")}>
+        <button aria-label="Explore" className={`nav-item ${page === "explore" ? "active" : ""}`} onClick={() => navigateTo("explore")}>
           <SearchIcon filled={page === "explore"} />
         </button>
-        <button className={`nav-item ${page === "reels" ? "active" : ""}`} onClick={() => navigateTo("reels")}>
+        <button aria-label="Reels" className={`nav-item ${page === "reels" ? "active" : ""}`} onClick={() => navigateTo("reels")}>
           <ReelIcon filled={page === "reels"} />
         </button>
-        <button className="nav-item" onClick={() => setShowNewPost(true)}>
+        <button aria-label="Create post" className="nav-item" onClick={() => setShowNewPost(true)}>
           <PlusIcon />
         </button>
-        <button className={`nav-item ${page === "notifications" ? "active" : ""}`} onClick={goToNotifications} style={{ position: "relative" }}>
+        <button aria-label="Notifications" className={`nav-item ${page === "notifications" ? "active" : ""}`} onClick={goToNotifications} style={{ position: "relative" }}>
           <HeartIcon filled={page === "notifications"} />
           {unreadNotifs > 0 && <span className="notif-badge">{unreadNotifs > 9 ? "9+" : unreadNotifs}</span>}
         </button>
-        <button className={`nav-item ${page === "profile" && viewingUid === authUser?.uid ? "active" : ""}`} onClick={() => goToProfile(authUser?.uid, currentUserProfile)}>
+        <button aria-label="Profile" className={`nav-item ${page === "profile" && viewingUid === authUser?.uid ? "active" : ""}`} onClick={() => goToProfile(authUser?.uid, currentUserProfile)}>
           <Avatar src={currentUserProfile?.photoURL} name={currentUserProfile?.username || "Me"} size={26} />
         </button>
       </nav>
 
       { }
-      <nav className="sidebar">
-        <div className="sidebar-logo">Snapgram</div>
-        <button className={`nav-item ${page === "home" ? "active" : ""}`} onClick={() => navigateTo("home")}>
+      <nav className="sidebar" aria-label="Main navigation">
+        <div className="sidebar-logo"><Brand /></div>
+        <button aria-label="Home" className={`nav-item ${page === "home" ? "active" : ""}`} onClick={() => navigateTo("home")}>
           <HomeIcon filled={page === "home"} /><span>Home</span>
         </button>
-        <button className={`nav-item ${page === "explore" ? "active" : ""}`} onClick={() => navigateTo("explore")}>
+        <button aria-label="Explore" className={`nav-item ${page === "explore" ? "active" : ""}`} onClick={() => navigateTo("explore")}>
           <SearchIcon filled={page === "explore"} /><span>Explore</span>
         </button>
-        <button className={`nav-item ${page === "reels" ? "active" : ""}`} onClick={() => navigateTo("reels")}>
+        <button aria-label="Reels" className={`nav-item ${page === "reels" ? "active" : ""}`} onClick={() => navigateTo("reels")}>
           <ReelIcon filled={page === "reels"} /><span>Reels</span>
         </button>
-        <button className="nav-item" onClick={() => setShowNewPost(true)}>
+        <button aria-label="Create post" className="nav-item" onClick={() => setShowNewPost(true)}>
           <PlusIcon /><span>Create</span>
         </button>
         {page === "reels" && (
@@ -257,13 +259,13 @@ export default function App() {
             <ReelIcon /><span>New Reel</span>
           </button>
         )}
-        <button className={`nav-item ${page === "notifications" ? "active" : ""}`} onClick={goToNotifications} style={{ position: "relative" }}>
+        <button aria-label="Notifications" className={`nav-item ${page === "notifications" ? "active" : ""}`} onClick={goToNotifications} style={{ position: "relative" }}>
           <HeartIcon filled={page === "notifications"} />
           <span>Notifications</span>
           {unreadNotifs > 0 && <span className="notif-badge sidebar-notif-badge">{unreadNotifs > 9 ? "9+" : unreadNotifs}</span>}
         </button>
         <div className="nav-spacer" />
-        <button className={`nav-item ${page === "profile" && viewingUid === authUser?.uid ? "active" : ""}`} onClick={() => goToProfile(authUser?.uid, currentUserProfile)}>
+        <button aria-label="Profile" className={`nav-item ${page === "profile" && viewingUid === authUser?.uid ? "active" : ""}`} onClick={() => goToProfile(authUser?.uid, currentUserProfile)}>
           <Avatar src={currentUserProfile?.photoURL} name={currentUserProfile?.username || "Me"} size={26} />
           <span>Profile</span>
         </button>
@@ -277,17 +279,17 @@ export default function App() {
 
       { }
       <div className="mobile-header">
-        <div className="mobile-header-logo">Snapgram</div>
+        <div className="mobile-header-logo"><Brand /></div>
         <div style={{ display: 'flex', gap: '8px' }}>
           {page === "reels" && (
             <button className="mobile-logout-btn" onClick={() => setShowNewReel(true)} title="New Reel">
               <ReelIcon />
             </button>
           )}
-          <button className="mobile-logout-btn" onClick={() => setDarkMode(!darkMode)}>
+          <button aria-label={darkMode ? "Use light mode" : "Use dark mode"} className="mobile-logout-btn" onClick={() => setDarkMode(!darkMode)}>
             {darkMode ? <SunIcon /> : <MoonIcon />}
           </button>
-          <button className="mobile-logout-btn" onClick={() => signOut(auth)}>
+          <button aria-label="Log out" className="mobile-logout-btn" onClick={() => signOut(auth)}>
             <LogoutIcon />
           </button>
         </div>
@@ -337,7 +339,7 @@ export default function App() {
       <div className={`main-content ${isReelsPage ? "main-content--reels" : ""}`}>
         {page === "home" && (
           <>
-            <FeedPage
+            <FeedPage key={currentUserProfile?.uid || authUser.uid}
               currentUser={authUser}
               currentUserProfile={currentUserProfile}
               onProfileClick={goToProfile}
@@ -355,7 +357,7 @@ export default function App() {
           />
         )}
         {page === "reels" && (
-          <ReelsPage
+          <ReelsPage key={reelRevision}
             currentUser={authUser}
             currentUserProfile={currentUserProfile}
             onProfileClick={goToProfile}
@@ -364,6 +366,7 @@ export default function App() {
         )}
         {page === "profile" && (
           <ProfilePage
+            key={viewingUid}
             profileUid={viewingUid}
             currentUser={authUser}
             currentUserProfile={currentUserProfile}
@@ -417,7 +420,7 @@ export default function App() {
           currentUser={authUser}
           currentUserProfile={currentUserProfile}
           onClose={() => setShowNewReel(false)}
-          onPosted={() => { setShowNewReel(false); setPage("reels"); }}
+          onPosted={() => { setShowNewReel(false); setReelRevision(v => v + 1); setPage("reels"); }}
         />
       )}
 

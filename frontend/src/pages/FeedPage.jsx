@@ -45,7 +45,7 @@ export default function FeedPage({ currentUser, currentUserProfile, onProfileCli
 
       apiFetch(`/api/posts/feed?limit=12${cursor ? `&cursor=${cursor}` : ""}`),
 
-    [currentUserProfile?.uid]
+    []
   );
 
   const {
@@ -55,7 +55,6 @@ export default function FeedPage({ currentUser, currentUserProfile, onProfileCli
     hasMore,
     error: feedError,
     loadMore,
-    reset: resetFeed,
     updateItem: updatePaginatedPost,
     sentinelRef,
   } = useCursorPagination(feedFetchFn);
@@ -111,15 +110,12 @@ export default function FeedPage({ currentUser, currentUserProfile, onProfileCli
   }, [currentUserProfile?.uid]);
 
   useEffect(() => {
-    setExtraPosts([]);
-    setDeletedPostIds(new Set());
-  }, [currentUserProfile?.uid]);
-
-  useEffect(() => {
     if (!currentUser) return;
+    let active = true;
     let sock;
 
     getSocket().then((s) => {
+      if (!active) return;
       sock = s;
 
       function onNewPost(post) {
@@ -174,6 +170,7 @@ export default function FeedPage({ currentUser, currentUserProfile, onProfileCli
     });
 
     return () => {
+      active = false;
       if (sock) {
         const h = sock._feedHandlers || {};
         sock.off("new-post", h.onNewPost);
@@ -184,12 +181,17 @@ export default function FeedPage({ currentUser, currentUserProfile, onProfileCli
         delete sock._feedHandlers;
       }
     };
-  }, [currentUser]);
+  }, [currentUser, updatePaginatedPost]);
 
+
+  const advanceStory = useCallback((group, idx) => {
+    setStoryProgress(0);
+    if (idx < group.stories.length - 1) setStoryIndex(idx + 1);
+    else closeStory();
+  }, []);
 
   useEffect(() => {
     if (!viewingGroup) return;
-    setStoryProgress(0);
     const start = Date.now();
     clearInterval(storyTimerRef.current);
     storyTimerRef.current = setInterval(() => {
@@ -201,12 +203,7 @@ export default function FeedPage({ currentUser, currentUserProfile, onProfileCli
       }
     }, 50);
     return () => clearInterval(storyTimerRef.current);
-  }, [viewingGroup, storyIndex]);
-
-  function advanceStory(group, idx) {
-    if (idx < group.stories.length - 1) setStoryIndex(idx + 1);
-    else closeStory();
-  }
+  }, [viewingGroup, storyIndex, advanceStory]);
 
   function closeStory() {
     clearInterval(storyTimerRef.current);
@@ -216,12 +213,13 @@ export default function FeedPage({ currentUser, currentUserProfile, onProfileCli
 
   function openStory(group) {
     if (dragRef.current.moved) return;
+    setStoryProgress(0);
     setViewingGroup(group);
     setStoryIndex(0);
     setSeenStories((prev) => {
       const next = new Set(prev);
       next.add(group.uid);
-      try { localStorage.setItem("seenStories", JSON.stringify([...next])); } catch { }
+      try { localStorage.setItem("seenStories", JSON.stringify([...next])); } catch { /* Storage may be unavailable. */ }
       return next;
     });
   }
@@ -274,6 +272,7 @@ export default function FeedPage({ currentUser, currentUserProfile, onProfileCli
 
   return (
     <div className="feed">
+      <header className="feed-heading"><h1>Your daily scroll.</h1><p>A little closer to your people.</p></header>
 
       <div className="stories-wrapper">
         <div

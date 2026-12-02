@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&family=Outfit:wght@300;400;500;600;700&family=Nunito:wght@300;400;600;700&display=swap');
 
 *,
 *::before,
@@ -92,7 +91,7 @@ body.dark .notif-item:hover {
 
 html,
 body {
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   background-color: var(--off-white);
   color: var(--black);
   min-height: 100vh;
@@ -101,290 +100,10 @@ body {
 }
 
 body {
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   background: var(--off-white);
   color: var(--black);
   min-height: 100vh;
-}
-
-
-.auth-page {
-  min-height: 100vh;
-  background: #0a0a0f;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  position: relative;
-  overflow: hidden;
-  font-family: 'Outfit', sans-serif;
-}
-
-.auth-orb {
-  position: absolute;
-  border-radius: 50%;
-  pointer-events: none;
-}
-
-.auth-orb-1 {
-  width: 500px;
-  height: 500px;
-  background: radial-gradient(circle, rgba(188, 24, 136, 0.35) 0%, transparent 70%);
-  top: -120px;
-  right: -120px;
-}
-
-.auth-orb-2 {
-  width: 350px;
-  height: 350px;
-  background: radial-gradient(circle, rgba(240, 148, 51, 0.25) 0%, transparent 70%);
-  bottom: -80px;
-  left: -60px;
-}
-
-.auth-orb-3 {
-  width: 250px;
-  height: 250px;
-  background: radial-gradient(circle, rgba(0, 149, 246, 0.18) 0%, transparent 70%);
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-}
-
-.auth-card {
-  background: rgba(255, 255, 255, 0.04);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 28px;
-  padding: 44px 40px;
-  width: 100%;
-  max-width: 420px;
-  max-height: 95vh;
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-width: none;
-  position: relative;
-  z-index: 1;
-}
-
-.auth-card::-webkit-scrollbar {
-  display: none;
-}
-
-.auth-logo {
-  font-family: 'Dancing Script', cursive;
-  font-size: 48px;
-  text-align: center;
-  background: linear-gradient(135deg, #f09433, #e6683c, #dc2743, #cc2366, #bc1888);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  display: block;
-  margin-bottom: 6px;
-  padding-bottom: 10px;
-  line-height: 1.2;
-}
-
-.auth-tagline {
-  text-align: center;
-  color: rgba(255, 255, 255, 0.35);
-  font-size: 12px;
-  letter-spacing: 0.8px;
-  text-transform: uppercase;
-  font-weight: 500;
-  margin-bottom: 32px;
-}
-
-.auth-tabs {
-  display: flex;
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 14px;
-  padding: 4px;
-  margin-bottom: 28px;
-  gap: 4px;
-}
-
-.auth-tab {
-  flex: 1;
-  padding: 10px;
-  border: none;
-  border-radius: 10px;
-  font-family: 'Outfit', sans-serif;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s;
-  color: rgba(255, 255, 255, 0.35);
-  background: transparent;
-}
-
-.auth-tab.active {
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
-}
-
-.auth-google-btn {
-  width: 100%;
-  padding: 13px;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  font-family: 'Outfit', sans-serif;
-  font-size: 14px;
-  font-weight: 600;
-  color: #fff;
-  cursor: pointer;
-  transition: all 0.2s;
-  margin-bottom: 22px;
-}
-
-.auth-google-btn:hover {
-  background: rgba(255, 255, 255, 0.13);
-  border-color: rgba(255, 255, 255, 0.22);
-}
-
-.auth-google-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.auth-or-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-bottom: 22px;
-}
-
-.auth-or-line {
-  flex: 1;
-  height: 1px;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.auth-or-txt {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.3);
-  font-weight: 500;
-  letter-spacing: 0.5px;
-}
-
-.auth-field {
-  margin-bottom: 16px;
-}
-
-.auth-field-label {
-  display: block;
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.4);
-  font-weight: 600;
-  letter-spacing: 0.7px;
-  text-transform: uppercase;
-  margin-bottom: 7px;
-}
-
-.auth-input {
-  width: 100%;
-  padding: 13px 16px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 12px;
-  color: #fff;
-  font-family: 'Outfit', sans-serif;
-  font-size: 14px;
-  outline: none;
-  transition: all 0.2s;
-  box-sizing: border-box;
-}
-
-.auth-input:focus {
-  border-color: rgba(188, 24, 136, 0.6);
-  background: rgba(188, 24, 136, 0.06);
-}
-
-.auth-input::placeholder {
-  color: rgba(255, 255, 255, 0.2);
-}
-
-.auth-btn {
-  width: 100%;
-  padding: 14px;
-  background: linear-gradient(135deg, #f09433, #dc2743, #bc1888);
-  color: white;
-  border: none;
-  border-radius: 14px;
-  font-size: 15px;
-  font-weight: 700;
-  font-family: 'Outfit', sans-serif;
-  cursor: pointer;
-  margin-top: 6px;
-  letter-spacing: 0.3px;
-  transition: opacity 0.2s;
-}
-
-.auth-btn:hover {
-  opacity: 0.88;
-}
-
-.auth-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.auth-toggle {
-  text-align: center;
-  margin-top: 22px;
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.35);
-}
-
-.auth-toggle button {
-  background: none;
-  border: none;
-  color: #bc1888;
-  font-weight: 700;
-  cursor: pointer;
-  font-family: 'Outfit', sans-serif;
-  font-size: 13px;
-}
-
-.auth-error {
-  background: rgba(237, 73, 86, 0.12);
-  border: 1px solid rgba(237, 73, 86, 0.3);
-  color: #ff6b77;
-  padding: 11px 14px;
-  border-radius: 10px;
-  font-size: 13px;
-  margin-bottom: 16px;
-}
-
-.auth-watermark {
-  position: absolute;
-  bottom: 20px;
-  left: 50%;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  font-family: 'Outfit', sans-serif;
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.4px;
-  color: rgba(255, 255, 255, 0.28);
-  z-index: 2;
-  user-select: none;
-  pointer-events: none;
-}
-
-.auth-watermark-name {
-  font-weight: 700;
-  letter-spacing: 1px;
-  background: linear-gradient(135deg, #f09433, #e6683c, #dc2743, #cc2366, #bc1888);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
 }
 
 
@@ -435,7 +154,7 @@ body {
   background: none;
   width: 100%;
   text-align: left;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
 }
 
 .nav-item:hover {
@@ -730,7 +449,7 @@ body {
   padding: 2px;
   border-radius: 4px;
   transition: transform 0.15s;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
 }
 
 .action-btn:hover {
@@ -778,7 +497,7 @@ body {
   cursor: pointer;
   background: none;
   border: none;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   text-align: left;
 }
 
@@ -801,7 +520,7 @@ body {
   border: none;
   outline: none;
   font-size: 14px;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   background: transparent;
   color: var(--black);
 }
@@ -817,7 +536,7 @@ body {
   font-weight: 700;
   font-size: 14px;
   cursor: pointer;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   opacity: 0.5;
   transition: opacity 0.15s;
   white-space: nowrap;
@@ -993,7 +712,7 @@ body {
   color: var(--black);
   font-size: 24px;
   line-height: 1;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
 }
 
 .modal-body {
@@ -1034,7 +753,7 @@ body {
   border-radius: 8px;
   padding: 12px;
   font-size: 14px;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   resize: vertical;
   min-height: 90px;
   outline: none;
@@ -1054,7 +773,7 @@ body {
   border-radius: 8px;
   font-size: 14px;
   font-weight: 700;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   cursor: pointer;
   margin-top: 14px;
   transition: opacity 0.2s;
@@ -1107,7 +826,7 @@ body {
   color: #fff;
   font-size: 14px;
   font-weight: 700;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   cursor: pointer;
   margin-top: 10px;
   letter-spacing: 0.01em;
@@ -1217,7 +936,7 @@ body.dark .caption-error-toast {
   border-radius: 8px;
   font-size: 14px;
   font-weight: 700;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   cursor: pointer;
   border: 1px solid var(--border);
   background: var(--blue);
@@ -1322,7 +1041,7 @@ body.dark .caption-error-toast {
   outline: none;
   background: transparent;
   font-size: 14px;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
 }
 
 .explore-grid {
@@ -1394,7 +1113,7 @@ body.dark .caption-error-toast {
   font-weight: 700;
   font-size: 12px;
   cursor: pointer;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
 }
 
 .suggestions-header {
@@ -1438,7 +1157,7 @@ body.dark .caption-error-toast {
   font-weight: 700;
   font-size: 12px;
   cursor: pointer;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
 }
 
 @media (max-width: 900px) {
@@ -1609,7 +1328,7 @@ body.dark .caption-error-toast {
   padding: 11px 0;
   border: none;
   background: transparent;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   font-size: 14px;
   font-weight: 600;
   color: var(--dark-gray);
@@ -1795,7 +1514,7 @@ body.dark .caption-error-toast {
   padding: 12px 16px;
   border: none;
   background: none;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   font-size: 14px;
   font-weight: 600;
   color: var(--black);
@@ -1963,7 +1682,7 @@ body.dark .caption-error-toast {
   padding: 14px 0;
   border: none;
   background: none;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   font-size: 13px;
   font-weight: 600;
   color: var(--dark-gray);
@@ -2023,7 +1742,7 @@ body.dark .caption-error-toast {
   border-radius: 8px;
   font-size: 14px;
   font-weight: 700;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   cursor: pointer;
   border: 1px solid var(--border);
   background: white;
@@ -2073,7 +1792,7 @@ body.dark .new-reel-btn:hover {
   border: 1px solid var(--border);
   border-radius: 8px;
   font-size: 14px;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   outline: none;
   transition: border-color 0.15s;
   box-sizing: border-box;
@@ -2117,7 +1836,7 @@ body.dark .new-reel-btn:hover {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--white);
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
@@ -2154,7 +1873,7 @@ body.dark .new-reel-btn:hover {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   padding: 0;
   text-align: right;
   width: 100%;
@@ -2281,7 +2000,7 @@ body.dark .new-reel-btn:hover {
   cursor: pointer;
   padding: 0;
   margin-bottom: 8px;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
 }
 
@@ -2635,7 +2354,7 @@ body.dark .notif-toast {
   border-radius: 999px;
   border: none;
   cursor: pointer;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   font-size: 13.5px;
   font-weight: 700;
   letter-spacing: 0.2px;
@@ -2789,7 +2508,7 @@ body.dark .notif-toast {
   font-weight: 700;
   font-size: 14px;
   color: var(--black);
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
 }
 
 .chatbot-header-status {
@@ -2798,7 +2517,7 @@ body.dark .notif-toast {
   gap: 5px;
   font-size: 11px;
   color: var(--dark-gray);
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
 }
 
 .chatbot-status-dot {
@@ -2879,7 +2598,7 @@ body.dark .notif-toast {
   max-width: 78%;
   white-space: pre-wrap;
   word-break: break-word;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
 }
 
 .chatbot-bubble--bot {
@@ -2963,7 +2682,7 @@ body.dark .notif-toast {
   border-radius: 12px;
   padding: 9px 12px;
   font-size: 13.5px;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   background: var(--light-gray);
   color: var(--black);
   outline: none;
@@ -3084,7 +2803,7 @@ body.dark .notif-toast {
   background: linear-gradient(transparent, rgba(0, 0, 0, 0.65));
   color: white;
   font-size: 11px;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   font-weight: 600;
   padding: 6px 10px 5px;
 }
@@ -3128,7 +2847,7 @@ body.dark .notif-toast {
   align-items: center;
   gap: 5px;
   font-size: 11px;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   font-weight: 600;
   color: var(--dark-gray);
   padding: 2px 7px 2px 4px;
@@ -3325,7 +3044,7 @@ body.dark .chatbot-input:focus {
   gap: 10px;
   padding: 12px 18px 12px 14px;
   border-radius: 14px;
-  font-family: 'Nunito', sans-serif;
+  font-family: 'Manrope', sans-serif;
   font-size: 14px;
   font-weight: 600;
   min-width: 220px;
