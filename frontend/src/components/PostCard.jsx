@@ -6,10 +6,11 @@ import { toast } from "../hooks/useToast";
 import Avatar from "./Avatar";
 import { HeartIcon, CommentIcon, ShareIcon, BookmarkIcon, TrashIcon } from "./Icons";
 
-export default function PostCard({ post, currentUser, currentUserProfile, onProfileClick, onPostDeleted, onVisible }) {
+export default function PostCard({ post, currentUser, currentUserProfile, onProfileClick, onPostDeleted, onVisible, onSaveChange }) {
   const [liked, setLiked] = useState(post.likes?.includes(currentUser?.uid));
   const [likeCount, setLikeCount] = useState(post.likeCount || 0);
   const [saved, setSaved] = useState(post.savedBy?.includes(currentUser?.uid));
+  const [saving, setSaving] = useState(false);
   const [comment, setComment] = useState("");
   const [commentLoading, setCommentLoading] = useState(false);
   const [showComments, setShowComments] = useState(false);
@@ -112,12 +113,16 @@ export default function PostCard({ post, currentUser, currentUserProfile, onProf
   }
 
   async function toggleSave() {
-    if (!currentUser) return;
-    setSaved((s) => !s);
+    if (!currentUser || saving) return;
+    setSaving(true);
     try {
-      await apiFetch(`/api/posts/${post._id}/save`, { method: "POST" });
+      const result = await apiFetch(`/api/posts/${post._id}/save`, { method: "POST" });
+      setSaved(result.saved);
+      onSaveChange?.(post, result.saved);
     } catch {
-      setSaved((s) => !s);
+      toast.error(null, "Could not update saved posts. Please try again.");
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -337,7 +342,7 @@ export default function PostCard({ post, currentUser, currentUserProfile, onProf
               </>
             )}
           </div>
-          <button className={`action-btn save-btn ${saved ? "saved" : ""}`} onClick={toggleSave} title={saved ? "Unsave" : "Save"}>
+          <button className={`action-btn save-btn ${saved ? "saved" : ""}`} onClick={toggleSave} disabled={saving} title={saved ? "Unsave" : "Save"}>
             <BookmarkIcon filled={saved} />
           </button>
         </div>

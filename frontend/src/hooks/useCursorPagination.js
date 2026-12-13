@@ -91,6 +91,10 @@ export function useCursorPagination(fetchFn) {
   }, []);
 
 
+  const removeItem = useCallback((id) => {
+    setItems((prev) => prev.filter((item) => item._id !== id));
+  }, []);
+
   useEffect(() => {
     if (!sentinelEl || !hasMore || loading || loadingMore || error) return;
 
@@ -115,6 +119,7 @@ export function useCursorPagination(fetchFn) {
     loadMore,
     reset,
     updateItem,
+    removeItem,
     sentinelRef,
   };
 }

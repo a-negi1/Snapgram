@@ -28,7 +28,7 @@ Snapgram is a **full-stack Instagram-like social media platform** with the follo
 | Layer | Technology |
 |---|---|
 | Framework | React 19 + Vite 8 |
-| Routing | Custom SPA state-based routing (no React Router) |
+| Routing | React Router 7 (browser history) |
 | Styling | Vanilla CSS (`App.css`) with CSS variables |
 | Auth Client | Firebase JS SDK v12 |
 | Real-Time | Socket.IO Client v4 |
@@ -104,33 +104,28 @@ graph TB
 
 ## 4. Frontend Architecture
 
-### Page Routing (State-based SPA)
-There is **no React Router** — navigation is managed via a `page` state string in `App.jsx`.
+### Page routing with React Router
 
-```mermaid
-stateDiagram-v2
-    [*] --> AuthLoading
-    AuthLoading --> AuthPage : Not Logged In
-    AuthLoading --> Home : Logged In
+`src/router.jsx` defines the routes. The shared layout in `App.jsx` waits for Firebase authentication before rendering the requested page. Signing in from a deep link opens that page. Unknown paths redirect to Home.
 
-    AuthPage --> Home : Sign In / Sign Up
+| URL | Screen |
+| --- | --- |
+| `/` | Home feed and suggestions |
+| `/explore` | Explore and user search |
+| `/reels` | Reels |
+| `/notifications` | Notifications |
+| `/profile/:uid` | Profile for a Firebase user ID |
+| `/profile` | Redirect to your own profile |
 
-    Home --> Explore : Click Search
-    Home --> Reels : Click Reels
-    Home --> Notifications : Click Heart
-    Home --> Profile : Click Avatar
-    Home --> NewPostModal : Click +
-    Reels --> NewReelModal : Click New Reel
-
-    Profile --> Profile : Click another user's avatar
-```
+The desktop sidebar and mobile navigation use the same links. Creating a post returns to Home and publishing from the Reels feed refreshes Reels. Vite and the rewrite in `frontend/vercel.json` serve `index.html` for direct visits and refreshes. Other static hosts need an equivalent SPA fallback.
 
 ### Frontend Directory Structure
 
 ```
 frontend/src/
 ├── main.jsx              # React entry point
-├── App.jsx               # Root component (auth, routing, layout, sockets)
+├── App.jsx               # Shared layout, authentication and sockets
+├── router.jsx            # React Router configuration
 ├── App.css               # Global styles + CSS variables (dark/light themes)
 ├── index.css             # Base reset styles
 ├── firebase.js           # Firebase init + auth export
@@ -739,31 +734,31 @@ App
     ├── <nav> Bottom Nav (mobile)
     ├── <div> Mobile Header
     │
-    ├── FeedPage [page=home]
+    ├── FeedPage [/]
     │   ├── Stories Strip
     │   └── PostCard[] (infinite scroll via useCursorPagination)
     │       ├── Avatar
     │       ├── Like (double-tap or button) / Comment / Save / Delete
     │       └── Comments Section (inline)
     │
-    ├── ExplorePage [page=explore]
+    ├── ExplorePage [/explore]
     │   ├── User Search Bar
     │   └── PostCard[] (explore feed)
     │
-    ├── ReelsPage [page=reels]
+    ├── ReelsPage [/reels]
     │   └── ReelCard[] (vertical snap scroll)
     │       ├── Video Player
     │       ├── Like / Comment buttons
     │       └── Comments Overlay
     │
-    ├── ProfilePage [page=profile]
+    ├── ProfilePage [/profile/:uid]
     │   ├── Profile Header (avatar, stats, edit)
     │   ├── Follow / Unfollow Button
     │   ├── Followers / Following Modal
     │   ├── Posts Grid (cursor paginated)
     │   └── Reels Grid (cursor paginated)
     │
-    ├── NotificationsPage [page=notifications]
+    ├── NotificationsPage [/notifications]
     │   └── Notification Item[] (like, comment, follow)
     │
     ├── RightPanel (desktop right sidebar)
@@ -796,7 +791,7 @@ App
 | **Pagination** | Cursor-based (not offset) | Stable pages on insert — no duplicate/missing items |
 | **Feed Score** | Computed at query time (aggregation) | No need for background jobs; always fresh scores |
 | **Stories TTL** | MongoDB TTL index on `createdAt` | Zero-maintenance 24h auto-deletion |
-| **Routing** | State-machine in `App.jsx` | Simpler than React Router for an SPA with few views |
+| **Routing** | React Router in `router.jsx` | Deep links, refresh and browser history |
 | **AI Captions** | Groq Qwen 3.8 27B | Fast inference, free tier, vision-capable |
 | **Content Moderation** | Two-stage image pipeline (fail-closed) + single-stage comment pipeline (fail-open) | Images cleaned from Cloudinary on block; comments fail-open so outages don’t break commenting |
 | **AI Chatbot** | Groq GPT-oss 20B | Lightweight chat model; 20-message rolling context window; platform-aware system prompt; chain-of-thought stripped via `stripThink()` |

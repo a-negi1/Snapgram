@@ -4,25 +4,29 @@ import { auth } from "../firebase";
 import { apiFetch } from "../api";
 import Avatar from "./Avatar";
 
-export default function RightPanel({ currentUser, currentUserProfile, onProfileClick, onSeeAll }) {
+export default function RightPanel({ currentUser, currentUserProfile, onProfileClick, onSeeAll, onFollowingChange }) {
   const [suggestions, setSuggestions] = useState([]);
   const [followed, setFollowed] = useState(new Set());
 
   useEffect(() => {
     if (!currentUser) return;
+    let active = true;
     apiFetch("/api/users/suggestions")
-      .then((res) => setSuggestions((res.data || res).slice(0, 5)))
+      .then((res) => { if (active) setSuggestions((res.data || res).slice(0, 5)); })
       .catch(console.error);
+    return () => { active = false; };
   }, [currentUser, currentUserProfile?.following]);
 
   async function follow(user) {
     if (!currentUser) return;
     setFollowed((s) => new Set([...s, user._id]));
     try {
-      await apiFetch(`/api/users/${user.uid}/follow`, { method: "POST" });
-      setTimeout(() => setSuggestions((s) => s.filter((u) => u._id !== user._id)), 800);
+      const result = await apiFetch(`/api/users/${encodeURIComponent(user.uid)}/follow`, { method: "POST" });
+      if (result.following) setSuggestions((items) => items.filter((item) => item.uid !== user.uid));
+      onFollowingChange(user.uid, result.following);
     } catch (e) {
       console.error("Follow error:", e);
+    } finally {
       setFollowed((s) => { const n = new Set(s); n.delete(user._id); return n; });
     }
   }

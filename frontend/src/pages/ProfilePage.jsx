@@ -11,7 +11,7 @@ function SkeletonGridItem() {
   return <div className="skeleton-grid-item" />;
 }
 
-export default function ProfilePage({ profileUid, currentUser, currentUserProfile, onProfileClick, onProfileUpdated, onActivePostChange, onProfileLoaded }) {
+export default function ProfilePage({ profileUid, currentUser, currentUserProfile, onProfileClick, onProfileUpdated, onActivePostChange, onProfileLoaded, onFollowingChange, onRetryProfile }) {
   const [profileError, setProfileError] = useState(null);
   const [remoteProfile, setProfile] = useState(null);
   const [activeTab, setActiveTab] = useState("posts");
@@ -34,7 +34,7 @@ export default function ProfilePage({ profileUid, currentUser, currentUserProfil
 
   const postsFetchFn = useCallback(
     (cursor) =>
-      apiFetch(`/api/posts/user/${profileUid}?limit=12${cursor ? `&cursor=${cursor}` : ""}`),
+      apiFetch(`/api/posts/user/${encodeURIComponent(profileUid)}?limit=12${cursor ? `&cursor=${cursor}` : ""}`),
     [profileUid]
   );
 
@@ -46,6 +46,7 @@ export default function ProfilePage({ profileUid, currentUser, currentUserProfil
     error: postsError,
     loadMore: postsLoadMore,
     reset: resetPosts,
+    updateItem: updatePost,
     sentinelRef: postsSentinelRef,
   } = useCursorPagination(postsFetchFn);
 
@@ -63,12 +64,13 @@ export default function ProfilePage({ profileUid, currentUser, currentUserProfil
     error: savedError,
     loadMore: savedLoadMore,
     reset: resetSaved,
+    removeItem: removeSavedPost,
     sentinelRef: savedSentinelRef,
   } = useCursorPagination(savedFetchFn);
 
   const reelsFetchFn = useCallback(
     (cursor) =>
-      apiFetch(`/api/reels/user/${profileUid}?limit=12${cursor ? `&cursor=${cursor}` : ""}`),
+      apiFetch(`/api/reels/user/${encodeURIComponent(profileUid)}?limit=12${cursor ? `&cursor=${cursor}` : ""}`),
     [profileUid]
   );
 
@@ -93,9 +95,9 @@ export default function ProfilePage({ profileUid, currentUser, currentUserProfil
   useEffect(() => {
     if (!profileUid || isOwnProfile) return;
     let active = true;
-    const fetchUser = () => apiFetch(`/api/users/${profileUid}`).catch(async () => {
+    const fetchUser = () => apiFetch(`/api/users/${encodeURIComponent(profileUid)}`).catch(async () => {
       await new Promise((r) => setTimeout(r, 1500));
-      return apiFetch(`/api/users/${profileUid}`);
+      return apiFetch(`/api/users/${encodeURIComponent(profileUid)}`);
     });
 
     fetchUser()
@@ -117,8 +119,9 @@ export default function ProfilePage({ profileUid, currentUser, currentUserProfil
   async function toggleFollow() {
     if (!currentUser || !profile) return;
     try {
-      const res = await apiFetch(`/api/users/${profileUid}/follow`, { method: "POST" });
+      const res = await apiFetch(`/api/users/${encodeURIComponent(profileUid)}/follow`, { method: "POST" });
       setFollowing(res.following);
+      onFollowingChange(profileUid, res.following);
       setProfile((p) => ({
         ...p,
         followers: res.following
@@ -195,6 +198,23 @@ export default function ProfilePage({ profileUid, currentUser, currentUserProfil
     setDeletingReelId(null);
   }
 
+  function handleSaveChange(post, saved) {
+    const savedBy = (post.savedBy || []).filter((uid) => uid !== currentUser.uid);
+    if (saved) savedBy.push(currentUser.uid);
+    updatePost(post._id, { savedBy });
+    if (!isOwnProfile) return;
+    if (saved) resetSaved();
+    else removeSavedPost(post._id);
+  }
+
+  if (isOwnProfile && currentUserProfile === null) {
+    return (
+      <div className="load-more-retry" role="alert">
+        <span>Could not load your profile.</span>
+        <button onClick={onRetryProfile}>Retry</button>
+      </div>
+    );
+  }
   if (isOwnProfile ? !currentUserProfile : loading) return <div className="loading-spinner">Loading profile…</div>;
   if (!profile) return <div className="empty-state"><h3>{profileError || "User not found"}</h3></div>;
 
@@ -398,6 +418,7 @@ export default function ProfilePage({ profileUid, currentUser, currentUserProfil
           <div className="lightbox-card" onClick={(e) => e.stopPropagation()}>
             <PostCard
               post={lightboxPost}
+              onSaveChange={handleSaveChange}
               currentUser={currentUser}
               currentUserProfile={currentUserProfile}
               onProfileClick={(uid) => { setLightboxPost(null); onActivePostChange?.(null); onProfileClick(uid); }}
@@ -470,7 +491,7 @@ export default function ProfilePage({ profileUid, currentUser, currentUserProfil
 
 function FollowList({ profileUid, type, onSelect }) {
   const fetchUsers = useCallback((cursor) =>
-    apiFetch(`/api/users/${profileUid}/${type}${cursor ? `?cursor=${cursor}` : ""}`),
+    apiFetch(`/api/users/${encodeURIComponent(profileUid)}/${type}${cursor ? `?cursor=${cursor}` : ""}`),
   [profileUid, type]);
   const { items, loading, loadingMore, hasMore, error, loadMore, sentinelRef } = useCursorPagination(fetchUsers);
   return (

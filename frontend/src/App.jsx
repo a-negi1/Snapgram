@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from "react";
+import { Suspense, useState, useEffect, useRef } from "react";
+import { NavLink, Outlet, ScrollRestoration, useLocation, useMatches, useNavigate } from "react-router-dom";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { auth } from "./firebase";
 import { apiFetch } from "./api";
@@ -11,63 +12,36 @@ import { HomeIcon, SearchIcon, PlusIcon, HeartIcon, LogoutIcon, MoonIcon, SunIco
 import Avatar from "./components/Avatar.jsx";
 import NewPostModal from "./components/NewPostModal.jsx";
 import NewReelModal from "./components/NewReelModal.jsx";
-import RightPanel from "./components/RightPanel.jsx";
 import { ToastPortal } from "./hooks/useToast";
 
 import AuthPage from "./pages/AuthPage.jsx";
-import FeedPage from "./pages/FeedPage.jsx";
-import ExplorePage from "./pages/ExplorePage.jsx";
-import ProfilePage from "./pages/ProfilePage.jsx";
-import NotificationsPage from "./pages/NotificationsPage.jsx";
-import ReelsPage from "./pages/ReelsPage.jsx";
 import ChatbotCard from "./components/ChatbotCard.jsx";
 
 export default function App() {
   const [authUser, setAuthUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [currentUserProfile, setCurrentUserProfile] = useState(null);
-  const [page, setPage] = useState("home");
-  const [viewingUid, setViewingUid] = useState(null);
-  const [showNewPost, setShowNewPost] = useState(false);
-  const [reelRevision, setReelRevision] = useState(0);
-  const [showNewReel, setShowNewReel] = useState(false);
-  const [unreadNotifs, setUnreadNotifs] = useState(0);
-  const [toastNotif, setToastNotif] = useState(null);
-  const toastTimer = useRef(null);
+  const [signingUp, setSigningUp] = useState(false);
+  
+  const [currentUserProfile, setCurrentUserProfile] = useState();
+  const [profileAttempt, setProfileAttempt] = useState(0);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem("theme") === "dark");
-  const [chatbotOpen, setChatbotOpen] = useState(false);
-  const [isMobileScreen, setIsMobileScreen] = useState(() => window.innerWidth <= 768);
-  const [activePost, setActivePost] = useState(null);
-  const [viewingProfile, setViewingProfile] = useState(null);
 
   useEffect(() => {
-    const mq = window.matchMedia("(max-width: 768px)");
-    const handler = (e) => setIsMobileScreen(e.matches);
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
-  }, []);
-
-  useEffect(() => {
-    if (darkMode) {
-      document.body.classList.add("dark");
-      localStorage.setItem("theme", "dark");
-    } else {
-      document.body.classList.remove("dark");
-      localStorage.setItem("theme", "light");
-    }
+    document.body.classList.toggle("dark", darkMode);
+    localStorage.setItem("theme", darkMode ? "dark" : "light");
   }, [darkMode]);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (user) => {
+    return onAuthStateChanged(auth, (user) => {
       setAuthUser(user);
       setAuthLoading(false);
-      if (!user) { disconnectSocket(); setCurrentUserProfile(null); }
+      if (!user) { disconnectSocket(); setCurrentUserProfile(undefined); }
     });
-    return unsub;
   }, []);
 
   useEffect(() => {
-    if (!authUser) return;
+   
+    if (!authUser || signingUp) return;
     let active = true;
     apiFetch("/api/users/me")
       .then((profile) => {
@@ -98,10 +72,65 @@ export default function App() {
         }
       });
     return () => { active = false; };
-  }, [authUser]);
+  }, [authUser, profileAttempt, signingUp]);
+
+  function retryProfile() {
+    setCurrentUserProfile(undefined);
+    setProfileAttempt((n) => n + 1);
+  }
+
+  if (authLoading) return <div className="app-loading" role="status"><Brand /><span>Finding your world...</span></div>;
+  if (!authUser || signingUp) {
+    return <AuthPage onAuth={setAuthUser} onProfileLoaded={setCurrentUserProfile} onSigningUp={setSigningUp} />;
+  }
+
+  return (
+    <SignedInApp key={authUser.uid} authUser={authUser} currentUserProfile={currentUserProfile}
+      onProfileUpdated={setCurrentUserProfile} onRetryProfile={retryProfile} darkMode={darkMode} setDarkMode={setDarkMode} />
+  );
+}
+
+function SignedInApp({ authUser, currentUserProfile, onProfileUpdated, onRetryProfile, darkMode, setDarkMode }) {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const { id: page } = useMatches().at(-1);
+  const isReelsPage = page === "reels";
+  const isNotificationsPage = page === "notifications";
+  const [showNewPost, setShowNewPost] = useState(false);
+  const [showNewReel, setShowNewReel] = useState(false);
+  const [feedRevision, setFeedRevision] = useState(0);
+  const [reelRevision, setReelRevision] = useState(0);
+  const [unreadNotifs, setUnreadNotifs] = useState(0);
+  const [toastNotif, setToastNotif] = useState(null);
+  const toastTimer = useRef(null);
+  const [chatbotOpen, setChatbotOpen] = useState(false);
+  const [isMobileScreen, setIsMobileScreen] = useState(() => window.innerWidth <= 768);
+  const [activePost, setActivePost] = useState(null);
+  const [viewingProfile, setViewingProfile] = useState(null);
+
+ 
+  const [previousPath, setPreviousPath] = useState(pathname);
+  if (previousPath !== pathname) {
+    setPreviousPath(pathname);
+    setActivePost(null);
+    setViewingProfile(null);
+    setShowNewPost(false);
+    setShowNewReel(false);
+    if (isNotificationsPage) {
+      setUnreadNotifs(0);
+      setToastNotif(null);
+    }
+  }
 
   useEffect(() => {
-    if (!authUser) return;
+    const mq = window.matchMedia("(max-width: 768px)");
+    const handler = (e) => setIsMobileScreen(e.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
+
+  useEffect(() => {
+    if (isNotificationsPage) return;
 
     if ("Notification" in window && Notification.permission === "default") {
       Notification.requestPermission();
@@ -166,9 +195,8 @@ export default function App() {
       sock?.off("notification", onNotification);
       clearTimeout(toastTimer.current);
     };
-  }, [authUser]);
+  }, [isNotificationsPage]);
 
-  
   function buildPageContext() {
     const pageNames = {
       home: "Home Feed (posts from followed users + stories)",
@@ -189,99 +217,84 @@ export default function App() {
     return ctx;
   }
 
-  function navigateTo(newPage) {
-    setPage(newPage);
-    setActivePost(null); 
+  function goToProfile(uid) {
+    if (uid) navigate(`/profile/${encodeURIComponent(uid)}`);
   }
 
-  function goToProfile(uid, profileData) {
-    setViewingUid(uid);
-    setViewingProfile(profileData || null);
-    navigateTo("profile");
+  function onFollowingChange(uid, following) {
+    onProfileUpdated((profile) => {
+      if (profile?.uid !== authUser.uid) return profile;
+      const ids = new Set(profile.following);
+      if (following) ids.add(uid);
+      else ids.delete(uid);
+      return { ...profile, following: [...ids] };
+    });
   }
 
-  function goToNotifications() {
-    navigateTo("notifications");
-    setUnreadNotifs(0);
-
-    apiFetch("/api/notifications/mark-read", { method: "PUT" }).catch(() => { });
-  }
-
-  if (authLoading) return <div className="app-loading" role="status"><Brand /><span>Finding your world...</span></div>;
-
-  if (!authUser) return <AuthPage onAuth={setAuthUser} onProfileLoaded={setCurrentUserProfile} />;
-
-  const isReelsPage = page === "reels";
+  const pageProps = {
+    currentUser: authUser,
+    currentUserProfile,
+    onProfileClick: goToProfile,
+    onFollowingChange,
+    onRetryProfile,
+    onActivePostChange: setActivePost,
+  };
   const pageContext = buildPageContext();
 
-  return (
-    <div className="app-layout">
-      { }
-      <nav className="bottom-nav" aria-label="Main navigation">
-        <button aria-label="Home" className={`nav-item ${page === "home" ? "active" : ""}`} onClick={() => navigateTo("home")}>
-          <HomeIcon filled={page === "home"} />
-        </button>
-        <button aria-label="Explore" className={`nav-item ${page === "explore" ? "active" : ""}`} onClick={() => navigateTo("explore")}>
-          <SearchIcon filled={page === "explore"} />
-        </button>
-        <button aria-label="Reels" className={`nav-item ${page === "reels" ? "active" : ""}`} onClick={() => navigateTo("reels")}>
-          <ReelIcon filled={page === "reels"} />
-        </button>
+  function navigation(mobile) {
+    return (
+      <nav className={mobile ? "bottom-nav" : "sidebar"} aria-label="Main navigation">
+        {!mobile && <div className="sidebar-logo"><Brand /></div>}
+        <NavLink aria-label="Home" className="nav-item" to="/" end>
+          <HomeIcon filled={page === "home"} />{!mobile && <span>Home</span>}
+        </NavLink>
+        <NavLink aria-label="Explore" className="nav-item" to="/explore">
+          <SearchIcon filled={page === "explore"} />{!mobile && <span>Explore</span>}
+        </NavLink>
+        <NavLink aria-label="Reels" className="nav-item" to="/reels">
+          <ReelIcon filled={isReelsPage} />{!mobile && <span>Reels</span>}
+        </NavLink>
         <button aria-label="Create post" className="nav-item" onClick={() => setShowNewPost(true)}>
-          <PlusIcon />
+          <PlusIcon />{!mobile && <span>Create</span>}
         </button>
-        <button aria-label="Notifications" className={`nav-item ${page === "notifications" ? "active" : ""}`} onClick={goToNotifications} style={{ position: "relative" }}>
-          <HeartIcon filled={page === "notifications"} />
-          {unreadNotifs > 0 && <span className="notif-badge">{unreadNotifs > 9 ? "9+" : unreadNotifs}</span>}
-        </button>
-        <button aria-label="Profile" className={`nav-item ${page === "profile" && viewingUid === authUser?.uid ? "active" : ""}`} onClick={() => goToProfile(authUser?.uid, currentUserProfile)}>
-          <Avatar src={currentUserProfile?.photoURL} name={currentUserProfile?.username || "Me"} size={26} />
-        </button>
-      </nav>
-
-      { }
-      <nav className="sidebar" aria-label="Main navigation">
-        <div className="sidebar-logo"><Brand /></div>
-        <button aria-label="Home" className={`nav-item ${page === "home" ? "active" : ""}`} onClick={() => navigateTo("home")}>
-          <HomeIcon filled={page === "home"} /><span>Home</span>
-        </button>
-        <button aria-label="Explore" className={`nav-item ${page === "explore" ? "active" : ""}`} onClick={() => navigateTo("explore")}>
-          <SearchIcon filled={page === "explore"} /><span>Explore</span>
-        </button>
-        <button aria-label="Reels" className={`nav-item ${page === "reels" ? "active" : ""}`} onClick={() => navigateTo("reels")}>
-          <ReelIcon filled={page === "reels"} /><span>Reels</span>
-        </button>
-        <button aria-label="Create post" className="nav-item" onClick={() => setShowNewPost(true)}>
-          <PlusIcon /><span>Create</span>
-        </button>
-        {page === "reels" && (
+        {!mobile && isReelsPage && (
           <button className="nav-item" onClick={() => setShowNewReel(true)} style={{ color: "var(--blue)" }}>
             <ReelIcon /><span>New Reel</span>
           </button>
         )}
-        <button aria-label="Notifications" className={`nav-item ${page === "notifications" ? "active" : ""}`} onClick={goToNotifications} style={{ position: "relative" }}>
-          <HeartIcon filled={page === "notifications"} />
-          <span>Notifications</span>
-          {unreadNotifs > 0 && <span className="notif-badge sidebar-notif-badge">{unreadNotifs > 9 ? "9+" : unreadNotifs}</span>}
-        </button>
-        <div className="nav-spacer" />
-        <button aria-label="Profile" className={`nav-item ${page === "profile" && viewingUid === authUser?.uid ? "active" : ""}`} onClick={() => goToProfile(authUser?.uid, currentUserProfile)}>
+        <NavLink aria-label="Notifications" className="nav-item" to="/notifications" style={{ position: "relative" }}>
+          <HeartIcon filled={isNotificationsPage} />
+          {!mobile && <span>Notifications</span>}
+          {unreadNotifs > 0 && <span className={mobile ? "notif-badge" : "notif-badge sidebar-notif-badge"}>{unreadNotifs > 9 ? "9+" : unreadNotifs}</span>}
+        </NavLink>
+        {!mobile && <div className="nav-spacer" />}
+        <NavLink aria-label="Profile" className="nav-item" to={`/profile/${encodeURIComponent(authUser.uid)}`} caseSensitive end>
           <Avatar src={currentUserProfile?.photoURL} name={currentUserProfile?.username || "Me"} size={26} />
-          <span>Profile</span>
-        </button>
-        <button className="nav-item" onClick={() => setDarkMode(!darkMode)}>
-          {darkMode ? <><SunIcon /><span>Light Mode</span></> : <><MoonIcon /><span>Dark Mode</span></>}
-        </button>
-        <button className="nav-item" onClick={() => signOut(auth)}>
-          <LogoutIcon /><span>Log out</span>
-        </button>
+          {!mobile && <span>Profile</span>}
+        </NavLink>
+        {!mobile && (
+          <>
+            <button className="nav-item" onClick={() => setDarkMode(!darkMode)}>
+              {darkMode ? <><SunIcon /><span>Light Mode</span></> : <><MoonIcon /><span>Dark Mode</span></>}
+            </button>
+            <button className="nav-item" onClick={() => signOut(auth)}>
+              <LogoutIcon /><span>Log out</span>
+            </button>
+          </>
+        )}
       </nav>
+    );
+  }
 
-      { }
+  return (
+    <div className="app-layout">
+      <ScrollRestoration />
+      {navigation(true)}
+      {navigation(false)}
       <div className="mobile-header">
         <div className="mobile-header-logo"><Brand /></div>
         <div style={{ display: 'flex', gap: '8px' }}>
-          {page === "reels" && (
+          {isReelsPage && (
             <button className="mobile-logout-btn" onClick={() => setShowNewReel(true)} title="New Reel">
               <ReelIcon />
             </button>
@@ -337,53 +350,13 @@ export default function App() {
       )}
 
       <div className={`main-content ${isReelsPage ? "main-content--reels" : ""}`}>
-        {page === "home" && (
-          <>
-            <FeedPage key={currentUserProfile?.uid || authUser.uid}
-              currentUser={authUser}
-              currentUserProfile={currentUserProfile}
-              onProfileClick={goToProfile}
-              onActivePostChange={setActivePost}
-            />
-            <RightPanel currentUser={authUser} currentUserProfile={currentUserProfile} onProfileClick={goToProfile} onSeeAll={() => navigateTo("explore")} />
-          </>
-        )}
-        {page === "explore" && (
-          <ExplorePage
-            currentUser={authUser}
-            currentUserProfile={currentUserProfile}
-            onProfileClick={goToProfile}
-            onActivePostChange={setActivePost}
-          />
-        )}
-        {page === "reels" && (
-          <ReelsPage key={reelRevision}
-            currentUser={authUser}
-            currentUserProfile={currentUserProfile}
-            onProfileClick={goToProfile}
-            onActivePostChange={setActivePost}
-          />
-        )}
-        {page === "profile" && (
-          <ProfilePage
-            key={viewingUid}
-            profileUid={viewingUid}
-            currentUser={authUser}
-            currentUserProfile={currentUserProfile}
-            onProfileClick={goToProfile}
-            onProfileUpdated={(p) => { setCurrentUserProfile(p); setViewingProfile(p); }}
-            onActivePostChange={setActivePost}
-            onProfileLoaded={setViewingProfile}
-          />
-        )}
-        {page === "notifications" && (
-          <NotificationsPage currentUser={authUser} onProfileClick={goToProfile} />
-        )}
+        <Suspense fallback={<div className="loading-spinner" role="status">Loading...</div>}>
+          <Outlet context={{ pageProps, feedRevision, reelRevision, onProfileUpdated, onProfileLoaded: setViewingProfile }} />
+        </Suspense>
       </div>
 
-
       {toastNotif && (
-        <div className="notif-toast" onClick={() => { goToNotifications(); setToastNotif(null); }}>
+        <div className="notif-toast" onClick={() => { navigate("/notifications"); }}>
           <div className="notif-toast-avatar">
             {toastNotif.fromPhotoURL
               ? <img src={toastNotif.fromPhotoURL} alt="" />
@@ -411,7 +384,7 @@ export default function App() {
           currentUser={authUser}
           currentUserProfile={currentUserProfile}
           onClose={() => setShowNewPost(false)}
-          onPosted={() => { setShowNewPost(false); setPage("home"); }}
+          onPosted={() => { setShowNewPost(false); setFeedRevision(v => v + 1); navigate("/", { replace: page === "home" }); }}
         />
       )}
 
@@ -420,11 +393,10 @@ export default function App() {
           currentUser={authUser}
           currentUserProfile={currentUserProfile}
           onClose={() => setShowNewReel(false)}
-          onPosted={() => { setShowNewReel(false); setReelRevision(v => v + 1); setPage("reels"); }}
+          onPosted={() => { setShowNewReel(false); setReelRevision(v => v + 1); navigate("/reels", { replace: isReelsPage }); }}
         />
       )}
 
-      {}
       <ToastPortal />
     </div>
   );

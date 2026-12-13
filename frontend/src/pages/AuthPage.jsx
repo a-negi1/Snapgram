@@ -14,7 +14,7 @@ function Arrow() {
   return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 19 19 5M5 5h14v14" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
-export default function AuthPage({ onAuth, onProfileLoaded }) {
+export default function AuthPage({ onAuth, onProfileLoaded, onSigningUp }) {
   const [mode, setMode] = useState("login");
 
   const [email, setEmail] = useState("");
@@ -69,19 +69,22 @@ const profile = await apiFetch("/api/users/me", {
         const cred = await signInWithEmailAndPassword(auth, email, password);
         onAuth(cred.user);
       } else {
+        onSigningUp(true);
         const cred = await createUserWithEmailAndPassword(auth, email, password);
-        await updateProfile(cred.user, { displayName: displayName || username });
         await ensureUserInDB({
           uid: cred.user.uid,
           displayName: displayName || username,
           usernameOverride: username.toLowerCase().replace(/\s+/g, "_"),
         });
+        await updateProfile(cred.user, { displayName: displayName || username });
         onAuth(cred.user);
       }
     } catch (e) {
       setError(e.message.replace("Firebase: ", "").replace(/\(auth.*\)\.?/, ""));
+    } finally {
+      if (mode === "signup") onSigningUp(false);
+      setLoading(false);
     }
-    setLoading(false);
   }
 
   async function handleForgotPassword() {
