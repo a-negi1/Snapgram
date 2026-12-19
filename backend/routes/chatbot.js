@@ -1,18 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const { authenticate } = require("../middleware/auth");
-const Groq = require("groq-sdk");
-
-
-function stripThink(text) {
-  if (!text) return "";
-
-  let cleaned = text.replace(/<think>[\s\S]*?<\/think>/gi, "");
-
-  cleaned = cleaned.replace(/<think>[\s\S]*/gi, "");
-  return cleaned.trim();
-}
-
+const { generate } = require("../services/ai");
 const { GROQ_FAST_MODEL, GROQ_VISION_MODEL } = require("../config/models");
 
 const SYSTEM_PROMPT = `You are Snap, a friendly and helpful AI assistant for Snapgram — a social media platform similar to Instagram.
@@ -56,16 +45,7 @@ function isValidImageSrc(src) {
 
 router.post("/chat", authenticate, async (req, res) => {
 
-  if (!process.env.GROQ_API_KEY || process.env.GROQ_API_KEY === "your_groq_api_key_here") {
-    return res.status(500).json({ error: "Chatbot is not configured on the server." });
-  }
-
-  const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-
   try {
-
-
-
     const { messages, imageURL, screenshotDataURL, pageContext } = req.body;
 
     if (!Array.isArray(messages) || messages.length === 0) {
@@ -102,7 +82,7 @@ router.post("/chat", authenticate, async (req, res) => {
 
 
     const historySlice = cleanMessages.slice(-20);
-    let model = hasImage ? GROQ_VISION_MODEL : GROQ_FAST_MODEL;
+    const model = hasImage ? GROQ_VISION_MODEL : GROQ_FAST_MODEL;
 
     if (hasImage) {
 
@@ -149,7 +129,7 @@ router.post("/chat", authenticate, async (req, res) => {
       });
     }
 
-    const completion = await groq.chat.completions.create({
+    const reply = await generate({
       model,
       messages: [
         ...systemMessages,
@@ -159,7 +139,6 @@ router.post("/chat", authenticate, async (req, res) => {
       max_tokens: 1500,
     });
 
-    const reply = stripThink(completion.choices?.[0]?.message?.content) || "Sorry, I couldn't generate a response.";
     res.json({ reply });
 
   } catch (err) {

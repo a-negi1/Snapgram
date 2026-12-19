@@ -8,16 +8,8 @@ const Reel = require("../models/Reel");
 const User = require("../models/User");
 const Notification = require("../models/Notification");
 const { authenticate } = require("../middleware/auth");
-const Groq = require("groq-sdk");
+const { moderate, isAIConfigured } = require("../services/ai");
 const { GROQ_FAST_MODEL } = require("../config/models");
-
-
-function stripThink(text) {
-  if (!text) return "";
-  let cleaned = text.replace(/<think>[\s\S]*?<\/think>/gi, "");
-  cleaned = cleaned.replace(/<think>[\s\S]*/gi, "");
-  return cleaned.trim();
-}
 
 
 const GUARD_CATEGORIES = {
@@ -46,7 +38,9 @@ function translateReasons(codeString) {
 }
 
 
-async function moderateWithLLM(groq, text) {
+async function moderateText(text) {
+  if (!isAIConfigured()) return { safe: true };
+
   const SYSTEM = `You are a content moderator for Snapgram, a social media platform.
 
 Your job is to block genuinely harmful content while ALLOWING free expression, criticism, and debate.
@@ -73,33 +67,19 @@ Respond with EXACTLY one of:
 safe
 unsafe: <brief plain-language reason>`;
 
-  const completion = await groq.chat.completions.create({
-    model: GROQ_FAST_MODEL,
-    messages: [
-      { role: "system", content: SYSTEM },
-      { role: "user", content: `Comment to moderate: "${text}"` },
-    ],
-    max_tokens: 1024,
-    temperature: 0,
-  });
-
-  const verdict = stripThink(completion.choices[0]?.message?.content?.trim().toLowerCase() || "safe");
-  if (verdict.startsWith("safe")) return { safe: true };
-
-  const reason = verdict.replace(/^unsafe[:\s]*/i, "").trim() || "inappropriate content";
-  return { safe: false, reasons: [reason] };
-}
-
-
-async function moderateText(text) {
-  if (!process.env.GROQ_API_KEY || process.env.GROQ_API_KEY === "your_groq_api_key_here") {
-    return { safe: true };
-  }
   try {
-    const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-    return await moderateWithLLM(groq, text);
+    const verdict = await moderate({
+      model: GROQ_FAST_MODEL,
+      messages: [
+        { role: "system", content: SYSTEM },
+        { role: "user", content: "Comment to moderate: \"" + text + "\"" },
+      ],
+      max_tokens: 1024,
+      temperature: 0,
+    });
+    return verdict.safe ? verdict : { safe: false, reasons: [verdict.reason] };
   } catch (err) {
-    console.error("[comment-moderation] Groq error:", err?.message || err);
+    console.error("[comment-moderation] error:", err.message);
     return { safe: true };
   }
 }

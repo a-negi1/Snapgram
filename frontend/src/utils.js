@@ -1,7 +1,9 @@
-﻿const CLOUDINARY_CLOUD_NAME = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
+import axios from "axios";
+
+const CLOUDINARY_CLOUD_NAME = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
 const CLOUDINARY_UPLOAD_PRESET = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
 
-export function uploadToCloudinary(file, onProgress) {
+export async function uploadToCloudinary(file, onProgress) {
   const isVideo = file.type.startsWith("video/");
   const resourceType = isVideo ? "video" : "image";
 
@@ -10,37 +12,26 @@ export function uploadToCloudinary(file, onProgress) {
   formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
   formData.append("folder", "snapgram");
 
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-
-    xhr.upload.addEventListener("progress", (e) => {
-      if (e.lengthComputable && typeof onProgress === "function") {
-        onProgress(Math.round((e.loaded / e.total) * 100));
+  try {
+    const { data } = await axios.post(
+      `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/${resourceType}/upload`,
+      formData,
+      {
+        onUploadProgress: ({ loaded, total }) => {
+          if (total && typeof onProgress === "function") onProgress(Math.round(loaded / total * 100));
+        },
       }
-    });
-
-    xhr.addEventListener("load", () => {
-      if (xhr.status < 200 || xhr.status >= 300) {
-        reject(new Error("Cloudinary upload failed"));
-        return;
-      }
-      try {
-        const data = JSON.parse(xhr.responseText);
-        resolve({ url: data.secure_url, mediaType: resourceType });
-      } catch {
-        reject(new Error("Invalid response from Cloudinary"));
-      }
-    });
-
-    xhr.addEventListener("error", () => reject(new Error("Network error during upload")));
-    xhr.addEventListener("abort", () => reject(new Error("Upload aborted")));
-
-    xhr.open(
-      "POST",
-      `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/${resourceType}/upload`
     );
-    xhr.send(formData);
-  });
+    if (!data?.secure_url) throw new Error("Invalid response from Cloudinary");
+    return { url: data.secure_url, mediaType: resourceType };
+  } catch (err) {
+    if (err.response) throw new Error("Cloudinary upload failed", { cause: err });
+    if (err.code === "ERR_NETWORK") throw new Error("Network error during upload", { cause: err });
+    if (err.code === "ECONNABORTED" || axios.isCancel(err)) {
+      throw new Error("Upload aborted", { cause: err });
+    }
+    throw err;
+  }
 }
 
 export function timeAgo(ts) {

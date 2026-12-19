@@ -1,8 +1,14 @@
+import axios from "axios";
 import { auth } from "./firebase";
 
-const BASE_URL = import.meta.env.DEV ? "" : (import.meta.env.VITE_API_URL || "");
+const api = axios.create({
+  baseURL: import.meta.env.DEV ? "/" : (import.meta.env.VITE_API_URL || "/"),
+  allowAbsoluteUrls: false,
+  responseType: "text",
+  validateStatus: () => true,
+});
 
-export async function apiFetch(path, options = {}) {
+export async function apiFetch(path, { method = "GET", body, headers, signal } = {}) {
   let token = null;
   try {
     token = await auth.currentUser?.getIdToken();
@@ -10,23 +16,24 @@ export async function apiFetch(path, options = {}) {
     console.warn("[apiFetch] Could not get auth token:", e?.message);
   }
 
-  const headers = {
-    "Content-Type": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...(options.headers || {}),
-  };
-
-  const res = await fetch(`${BASE_URL}${path}`, {
-    ...options,
-    headers,
+  const response = await api.request({
+    url: path,
+    method,
+    data: body,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...headers,
+    },
+    signal,
   });
 
-  const data = await res.json();
+  const data = JSON.parse(response.data);
 
-  if (!res.ok) {
-    const err = new Error(data.error || `Request failed: ${res.status}`);
-    err.status = res.status;
-    err.data   = data;
+  if (response.status < 200 || response.status >= 300) {
+    const err = new Error(data?.error || `Request failed: ${response.status}`);
+    err.status = response.status;
+    err.data = data;
     throw err;
   }
 

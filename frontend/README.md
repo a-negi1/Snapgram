@@ -6,6 +6,9 @@ Start the backend on port 5000 and run `npm run dev` here. In development,
 API requests (`/api`) and Socket.IO (`/socket.io`) go through the Vite proxy,
 so the app also works if Vite selects another available port, such as 5174.
 Production builds use `VITE_API_URL` when set, or the page's own origin otherwise.
+The Axios client in `src/api.js` adds the current Firebase ID token to API requests
+and returns response data to callers. `src/utils.js` uses Axios to upload images
+and videos directly to Cloudinary with progress updates.
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 

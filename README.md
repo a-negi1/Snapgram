@@ -15,9 +15,9 @@ Snapgram is a **full-stack Instagram-like social media platform** with the follo
 |  Explore | Discover trending posts/users |
 |  Save | Bookmark posts for later |
 |  Follow System | Follow/unfollow users, followers/following lists |
-|  AI Captions | Groq Qwen 3.8 vision model auto-generates captions |
-|  Content Moderation | AI two-stage image scan before every post/reel goes live,AI text moderation on every comment |
-|  Snap AI Chatbot | In-app AI assistant powered by Groq GPT-oss 20B |
+|  AI Captions | Groq-first caption generation with Gemini fallback when configured |
+|  Content Moderation | Two-stage image and comment checks with Groq-first Gemini fallback when configured |
+|  Snap AI Chatbot | In-app assistant with Groq-first Gemini fallback when configured |
 |  Dark Mode | Persistent dark/light mode toggle |
 
 ---
@@ -31,6 +31,7 @@ Snapgram is a **full-stack Instagram-like social media platform** with the follo
 | Routing | React Router 7 (browser history) |
 | Styling | Vanilla CSS (`App.css`) with CSS variables |
 | Auth Client | Firebase JS SDK v12 |
+| HTTP Client | Axios for authenticated API requests and direct Cloudinary uploads |
 | Real-Time | Socket.IO Client v4 |
 | Build Tool | Vite |
 
@@ -42,7 +43,7 @@ Snapgram is a **full-stack Instagram-like social media platform** with the follo
 | Database | MongoDB (via Mongoose v8) |
 | Auth Server | Firebase Admin SDK v12 |
 | Real-Time | Socket.IO v4 |
-| AI Integration | Groq SDK (Qwen 3.8 27B + GPT-oss 20B) |
+| AI Integration | Groq SDK with Gemini REST API fallback |
 | Media Storage | Cloudinary (via URL — client-side upload) |
 | Logging | Morgan |
 | Config | dotenv |
@@ -53,17 +54,17 @@ Snapgram is a **full-stack Instagram-like social media platform** with the follo
 
 ```mermaid
 graph TB
-    subgraph Client["🖥️ Client Browser"]
+    subgraph Client["Client Browser"]
         FE["React SPA\nVite + React 19"]
         FBClient["Firebase Auth SDK\nGoogle OAuth / Email"]
         SIOClient["Socket.IO Client"]
     end
 
-    subgraph Backend["☁️ Backend Server (Node.js / Express)"]
+    subgraph Backend["Backend Server (Node.js / Express)"]
         API["Express REST API\n:5000"]
         SIOServer["Socket.IO Server\n(ws upgrade on same port)"]
         AuthMW["Auth Middleware\nFirebase Admin Token Verify"]
-        subgraph Routes["📡 Route Handlers"]
+        subgraph Routes["Route Handlers"]
             UsersR["/api/users"]
             PostsR["/api/posts"]
             CommentsR["/api/comments"]
@@ -74,16 +75,17 @@ graph TB
         end
     end
 
-    subgraph ExternalServices["🌐 External Services"]
+    subgraph ExternalServices["External Services"]
         Firebase["Firebase Auth\n(Identity Provider)"]
         MongoDB["MongoDB Atlas\n(Primary DB)"]
         Cloudinary["Cloudinary\n(Media Storage)"]
-        Groq["Groq API\nQwen 3.8 27B (Caption + Moderation)\nGPT-oss 20B (Chat + Guard)"]
+        Groq["Groq API\nQwen 3.6 27B (Vision)\nGPT-oss 20B (Fast tasks)"]
+        Gemini["Gemini API\nGemini 3.1 Flash-Lite fallback"]
     end
 
     FBClient -->|"OAuth / Email sign-in"| Firebase
     Firebase -->|"ID Token (JWT)"| FBClient
-    FE -->|"REST + Bearer Token"| API
+    FE -->|"Axios REST + Bearer Token"| API
     FE <-->|"WebSocket"| SIOServer
     SIOClient <-->|"WebSocket events"| SIOServer
 
@@ -95,7 +97,10 @@ graph TB
     PostsR -->|"Generate Caption"| Groq
     PostsR -->|"Moderate Image (2-stage)"| Groq
     ChatbotR -->|"Chat Completion"| Groq
-    FE -->|"Direct media upload"| Cloudinary
+    PostsR -.->|"Fallback when configured and needed"| Gemini
+    CommentsR -.->|"Fallback when configured and needed"| Gemini
+    ChatbotR -.->|"Fallback when configured and needed"| Gemini
+    FE -->|"Axios media upload"| Cloudinary
     Cloudinary -->|"CDN URL"| FE
     PostsR -->|"Delete blocked image"| Cloudinary
 ```
@@ -129,9 +134,9 @@ frontend/src/
 ├── App.css               # Global styles + CSS variables (dark/light themes)
 ├── index.css             # Base reset styles
 ├── firebase.js           # Firebase init + auth export
-├── api.js                # apiFetch() wrapper (injects Bearer token)
+├── api.js                # Axios API client with Firebase Bearer token
 ├── socket.js             # Socket.IO client factory (singleton + token refresh)
-├── utils.js              # Shared helpers (formatTime, etc.)
+├── utils.js              # Cloudinary Axios upload and time formatting
 ├── assets/               # Static assets
 ├── hooks/
 │   └── useCursorPagination.js  # Reusable infinite scroll hook (+ updateItem)
@@ -161,7 +166,9 @@ frontend/src/
 | **Optimistic UI** | Likes and saves update locally before server confirms |
 | **Socket Real-Time** | `getSocket()` singleton connects on login, disconnects on logout; reconnection capped at 10 attempts |
 | **Named Socket Handlers** | Event listeners stored as named functions so `sock.off()` cleanup is precise — prevents duplicate/ghost handlers |
-| **Token Injection** | `apiFetch()` calls `auth.currentUser.getIdToken()` before every request |
+| **API Requests** | `apiFetch()` uses Axios and calls `auth.currentUser.getIdToken()` before every request; errors retain the response status and data |
+| **Media Uploads** | `uploadToCloudinary()` uses Axios multipart upload with progress callbacks |
+| **AI Provider Fallback** | Groq is tried first and Gemini is used when configured and Groq fails; temporary Groq failures can route requests to Gemini first for 30 seconds |
 | **Dark Mode** | CSS class `dark` on `<body>`, persisted to `localStorage` |
 | **Browser Notifications** | Web Notification API + audio tone on real-time notification events |
 | **Snap AI Chatbot** | Floating chat panel backed by `/api/chatbot/chat` — maintains rolling 20-message context window |
@@ -333,71 +340,71 @@ erDiagram
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `GET` | `/me` | ✅ | Get current user profile |
-| `POST` | `/me` | ✅ | Create user profile (first login) |
-| `PUT` | `/me` | ✅ | Update profile (bio, photo, username) |
-| `GET` | `/suggestions` | ✅ | Get follow suggestions (paginated) |
-| `GET` | `/search?q=` | ✅ | Search users by username prefix |
-| `GET` | `/:uid` | ✅ | Get user by Firebase UID |
-| `POST` | `/:uid/follow` | ✅ | Toggle follow/unfollow |
-| `GET` | `/:uid/followers` | ✅ | Get followers list (paginated) |
-| `GET` | `/:uid/following` | ✅ | Get following list (paginated) |
+| `GET` | `/me` | Yes | Get current user profile |
+| `POST` | `/me` | Yes | Create user profile (first login) |
+| `PUT` | `/me` | Yes | Update profile (bio, photo, username) |
+| `GET` | `/suggestions` | Yes | Get follow suggestions (paginated) |
+| `GET` | `/search?q=` | Yes | Search users by username prefix |
+| `GET` | `/:uid` | Yes | Get user by Firebase UID |
+| `POST` | `/:uid/follow` | Yes | Toggle follow/unfollow |
+| `GET` | `/:uid/followers` | Yes | Get followers list (paginated) |
+| `GET` | `/:uid/following` | Yes | Get following list (paginated) |
 
 ### Posts — `/api/posts`
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `GET` | `/feed` | ✅ | Ranked feed from followed users (cursor paginated) |
-| `GET` | `/explore` | ✅ | Ranked feed of all posts (cursor paginated) |
-| `GET` | `/saved` | ✅ | User's saved/bookmarked posts |
-| `GET` | `/user/:uid` | ✅ | Posts by a specific user |
-| `POST` | `/` | ✅ | Create a new post |
-| `DELETE` | `/:id` | ✅ | Delete a post (owner only) |
-| `POST` | `/:id/like` | ✅ | Toggle like on a post |
-| `POST` | `/:id/save` | ✅ | Toggle save/bookmark on a post |
-| `POST` | `/generate-caption` | ✅ | AI caption from image (Groq Qwen 3.8 27B) |
-| `POST` | `/moderate-image` | ✅ | Two-stage AI safety scan; deletes blocked image from Cloudinary; returns 422 if unsafe |
+| `GET` | `/feed` | Yes | Ranked feed from followed users (cursor paginated) |
+| `GET` | `/explore` | Yes | Ranked feed of all posts (cursor paginated) |
+| `GET` | `/saved` | Yes | User's saved/bookmarked posts |
+| `GET` | `/user/:uid` | Yes | Posts by a specific user |
+| `POST` | `/` | Yes | Create a new post |
+| `DELETE` | `/:id` | Yes | Delete a post (owner only) |
+| `POST` | `/:id/like` | Yes | Toggle like on a post |
+| `POST` | `/:id/save` | Yes | Toggle save/bookmark on a post |
+| `POST` | `/generate-caption` | Yes | AI caption from image (Groq vision model with Gemini fallback) |
+| `POST` | `/moderate-image` | Yes | Two-stage AI safety scan; deletes blocked image from Cloudinary; returns 422 if unsafe |
 
 ### Comments — `/api/comments`
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `GET` | `/?postId=` | ✅ | Get comments for a post |
-| `GET` | `/?reelId=` | ✅ | Get comments for a reel |
-| `POST` | `/` | ✅ | Add a comment (text moderated by AI before saving; returns 422 if blocked) |
-| `DELETE` | `/:id` | ✅ | Delete a comment (owner only) |
+| `GET` | `/?postId=` | Yes | Get comments for a post |
+| `GET` | `/?reelId=` | Yes | Get comments for a reel |
+| `POST` | `/` | Yes | Add a comment (text moderated by AI before saving; returns 422 if blocked) |
+| `DELETE` | `/:id` | Yes | Delete a comment (owner only) |
 
 ### Stories — `/api/stories`
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `GET` | `/` | ✅ | Get active stories from followed users |
-| `POST` | `/` | ✅ | Post a new story (auto-expires 24h) |
+| `GET` | `/` | Yes | Get active stories from followed users |
+| `POST` | `/` | Yes | Post a new story (auto-expires 24h) |
 
 ### Notifications — `/api/notifications`
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `GET` | `/` | ✅ | Get user's notifications |
-| `GET` | `/unread-count` | ✅ | Get count of unread notifications |
-| `PUT` | `/mark-read` | ✅ | Mark all as read |
+| `GET` | `/` | Yes | Get user's notifications |
+| `GET` | `/unread-count` | Yes | Get count of unread notifications |
+| `PUT` | `/mark-read` | Yes | Mark all as read |
 
 ### Reels — `/api/reels`
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `GET` | `/feed` | ✅ | Ranked global reels feed (cursor paginated) |
-| `GET` | `/explore` | ✅ | All reels explore view |
-| `GET` | `/user/:uid` | ✅ | Reels by a specific user |
-| `POST` | `/` | ✅ | Upload a new reel |
-| `POST` | `/:id/like` | ✅ | Toggle like on a reel |
-| `DELETE` | `/:id` | ✅ | Delete a reel (owner only) |
+| `GET` | `/feed` | Yes | Ranked global reels feed (cursor paginated) |
+| `GET` | `/explore` | Yes | All reels explore view |
+| `GET` | `/user/:uid` | Yes | Reels by a specific user |
+| `POST` | `/` | Yes | Upload a new reel |
+| `POST` | `/:id/like` | Yes | Toggle like on a reel |
+| `DELETE` | `/:id` | Yes | Delete a reel (owner only) |
 
 ### Chatbot — `/api/chatbot`
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `POST` | `/chat` | ✅ | Send a message to Snap AI; returns AI reply (Groq GPT-oss 20B) |
+| `POST` | `/chat` | Yes | Send a message to Snap AI; returns AI reply (Groq GPT-oss 20B with Gemini fallback) |
 
 **Request body:**
 ```json
@@ -426,7 +433,7 @@ sequenceDiagram
     Browser->>SocketServer: connect (auth: { token })
     SocketServer->>Firebase: verifyIdToken(token)
     Firebase-->>SocketServer: decoded { uid }
-    SocketServer-->>Browser: connected ✅
+    SocketServer-->>Browser: connected
     SocketServer->>SocketServer: socket.join(uid) — private room
 ```
 
@@ -572,7 +579,7 @@ sequenceDiagram
 
     Frontend->>Backend: POST /api/posts/moderate-image { imageURL }
     Note over Backend,Groq: Stage 1 — Vision model describes the image
-    Backend->>Groq: Qwen 3.8 27B (image_url + describe prompt)
+    Backend->>Groq: Qwen 3.6 27B (image_url + describe prompt)
     Groq-->>Backend: Plain-text description of image content
 
     Note over Backend,Groq: Stage 2 — Text classifier decides safe / unsafe
@@ -603,20 +610,21 @@ sequenceDiagram
 
 ### Fail-Closed Design
 
-If the Groq API call fails for any reason (network error, timeout, quota), the backend returns **422** and blocks the upload. It **never silently passes** a request through a broken moderation check.
+Image moderation tries Groq first and uses Gemini when a Gemini key is configured and the Groq request fails. If all configured providers fail, the backend returns **422** and blocks the upload.
 
 ```
-Groq unavailable → 422 blocked  ✅  (safe default)
 Groq returns "safe" → 200 allowed
 Groq returns "unsafe" → image deleted from Cloudinary → 422 blocked
+Groq fails → Gemini fallback (when configured) → safe / unsafe result
+All configured providers fail → 422 blocked
 ```
 
 ### Why Two Stages?
 
 | Stage | Model | Purpose |
 |---|---|---|
-| **1 — Vision** | Qwen 3.8 27B | Converts image pixels into a detailed text description |
-| **2 — Guard** | GPT-oss 20B | Classifies the description against a strict system prompt |
+| **1 — Vision** | Groq Qwen 3.6 27B, Gemini 3.1 Flash-Lite fallback | Converts image pixels into a detailed text description |
+| **2 — Guard** | Groq GPT-oss 20B, Gemini 3.1 Flash-Lite fallback | Classifies the description against a strict system prompt |
 
 Using a text classifier in stage 2 (instead of a guard model directly on the image) gives full control over the blocking rules via the system prompt and produces a consistent, parseable output format.
 
@@ -636,6 +644,7 @@ POST /api/comments/:postId { text }
 backend: moderateText(text)
          ↓
 Groq: GPT-oss 20B + strict system prompt
+         ↓ on provider failure, Gemini is tried when configured
          ↓
   "safe"  → Comment saved to DB → 201 Created
   "unsafe: <reason>"  → 422 blocked, comment never saved
@@ -655,7 +664,7 @@ Groq: GPT-oss 20B + strict system prompt
 
 ### Fail-Open vs. Fail-Closed
 
-Comment moderation is **fail-open** — if the Groq API is unavailable, the comment is **allowed through** so that commenting stays functional for users.
+Comment moderation tries Groq first and Gemini as a fallback when configured. If all configured providers fail, moderation is **fail-open** and the comment is allowed through.
 
 This is intentionally different from image moderation (which is fail-closed), because:
 - A blocked image is already uploaded to Cloudinary and must be cleaned up — letting it through would be a harder rollback
@@ -663,9 +672,9 @@ This is intentionally different from image moderation (which is fail-closed), be
 
 | | Image Moderation | Comment Moderation |
 |---|---|---|
-| **Model** | Qwen 3.8 27B → GPT-oss 20B | GPT-oss 20B only |
+| **Model** | Groq Qwen 3.6 27B → GPT-oss 20B, with Gemini fallback | Groq GPT-oss 20B, with Gemini fallback |
 | **Stages** | 2 (vision describe + text classify) | 1 (direct text classify) |
-| **On Groq failure** | 🚫 Fail-closed (block upload) | ✅ Fail-open (allow comment) |
+| **When all providers fail** | Fail-closed (block upload) | Fail-open (allow comment) |
 | **On block** | Delete image from Cloudinary + 422 | 422 only (nothing to delete) |
 | **Applied to** | Posts & Reels (via `NewPostModal`) | Posts & Reels comments |
 
@@ -792,9 +801,9 @@ App
 | **Feed Score** | Computed at query time (aggregation) | No need for background jobs; always fresh scores |
 | **Stories TTL** | MongoDB TTL index on `createdAt` | Zero-maintenance 24h auto-deletion |
 | **Routing** | React Router in `router.jsx` | Deep links, refresh and browser history |
-| **AI Captions** | Groq Qwen 3.8 27B | Fast inference, free tier, vision-capable |
+| **AI Captions** | Groq vision model with Gemini fallback | Continues caption generation when the primary provider is unavailable |
 | **Content Moderation** | Two-stage image pipeline (fail-closed) + single-stage comment pipeline (fail-open) | Images cleaned from Cloudinary on block; comments fail-open so outages don’t break commenting |
-| **AI Chatbot** | Groq GPT-oss 20B | Lightweight chat model; 20-message rolling context window; platform-aware system prompt; chain-of-thought stripped via `stripThink()` |
+| **AI Chatbot** | Groq GPT-oss 20B with Gemini fallback | 20-message rolling context window; platform-aware system prompt |
 | **Double-tap to Like** | `onClick` + 300ms tap gap (vs `onDoubleClick`) | Native `dblclick` doesn't fire on mobile touch — manual tap tracking works across all devices |
 | **Socket Cleanup** | Named handler refs stored on socket object | `sock.off(event, handler)` requires the exact same reference; anonymous functions can't be removed, causing listener leaks |
 

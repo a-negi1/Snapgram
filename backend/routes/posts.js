@@ -10,18 +10,8 @@ const Post = require("../models/Post");
 const User = require("../models/User");
 const Notification = require("../models/Notification");
 const { authenticate } = require("../middleware/auth");
-const Groq = require("groq-sdk");
+const { generate, moderate, isAIConfigured } = require("../services/ai");
 const { GROQ_FAST_MODEL, GROQ_VISION_MODEL } = require("../config/models");
-
-
-function stripThink(text) {
-  if (!text) return "";
-
-  let cleaned = text.replace(/<think>[\s\S]*?<\/think>/gi, "");
-
-  cleaned = cleaned.replace(/<think>[\s\S]*/gi, "");
-  return cleaned.trim();
-}
 
 
 const GUARD_CATEGORIES = {
@@ -117,13 +107,7 @@ router.post("/generate-caption", authenticate, async (req, res) => {
       return res.status(400).json({ error: "imageBase64 is required" });
     }
 
-    if (!process.env.GROQ_API_KEY || process.env.GROQ_API_KEY === "your_groq_api_key_here") {
-      return res.status(500).json({ error: "GROQ_API_KEY is not configured on the server." });
-    }
-
-    const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-
-    const completion = await groq.chat.completions.create({
+    const caption = await generate({
       model: GROQ_VISION_MODEL,
       messages: [
         {
@@ -144,36 +128,21 @@ router.post("/generate-caption", authenticate, async (req, res) => {
       temperature: 0.85,
     });
 
-    const caption = stripThink(completion.choices[0]?.message?.content) || "";
     res.json({ caption });
   } catch (err) {
-    console.error("Groq caption error:", err?.message || err);
-    const status = err?.status === 401 ? 401 : 502;
-    res.status(status).json({ error: "Caption generation failed: " + (err?.message || "Unknown error") });
+    console.error("[caption] error:", err.message);
+    res.status(502).json({ error: "Could not generate a caption. Please try again." });
   }
 });
-
-
-
-
-
-
-
 
 router.post("/moderate-image", authenticate, async (req, res) => {
   const { imageURL } = req.body;
   if (!imageURL) return res.status(400).json({ error: "imageURL is required" });
 
-  if (!process.env.GROQ_API_KEY || process.env.GROQ_API_KEY === "your_groq_api_key_here") {
-
-    return res.json({ safe: true });
-  }
+  if (!isAIConfigured()) return res.json({ safe: true });
 
   try {
-    const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-
-
-    const descResult = await groq.chat.completions.create({
+    const description = await generate({
       model: GROQ_VISION_MODEL,
       messages: [{
         role: "user",
@@ -188,21 +157,6 @@ router.post("/moderate-image", authenticate, async (req, res) => {
       max_tokens: 1200,
       temperature: 0,
     });
-
-    const description = stripThink(descResult.choices[0]?.message?.content) || "";
-    console.log("[moderate-image] vision description:", description);
-
-    if (!description) {
-      console.warn("[moderate-image] Empty description — blocking to be safe.");
-      return res.status(422).json({
-        safe: false,
-        reasons: ["image could not be analysed"],
-        error: "Image could not be analysed. Please try a different image.",
-      });
-    }
-
-
-
 
     const SYSTEM_PROMPT =
       "You are a strict content moderator for a social media platform.\n" +
@@ -222,7 +176,7 @@ router.post("/moderate-image", authenticate, async (req, res) => {
       "unsafe\n" +
       "<one short plain-English reason, e.g. 'assault rifle visible'>";
 
-    const modResult = await groq.chat.completions.create({
+    const verdict = await moderate({
       model: GROQ_FAST_MODEL,
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
@@ -232,20 +186,9 @@ router.post("/moderate-image", authenticate, async (req, res) => {
       temperature: 0,
     });
 
-    const rawVerdict = stripThink(modResult.choices[0]?.message?.content?.trim() || "");
-    console.log("[moderate-image] classification verdict:", rawVerdict);
+    if (verdict.safe) return res.json({ safe: true });
 
-    const verdictLines = rawVerdict.split("\n").map((l) => l.trim());
-    const isSafe = verdictLines[0]?.toLowerCase() === "safe";
-
-    if (isSafe) {
-      return res.json({ safe: true });
-    }
-
-
-    const reason = verdictLines[1] || "policy violation";
-    console.warn("[moderate-image] BLOCKED —", reason);
-
+    const { reason } = verdict;
     const publicId = extractPublicId(imageURL);
     if (publicId) {
       await cloudinaryDelete(publicId);
