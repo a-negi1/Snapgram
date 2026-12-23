@@ -1,6 +1,7 @@
 const { geminiModels, GROQ_FAST_MODEL } = require("../config/models");
 const { fastFailover, providerError } = require("./aiFailover");
 const { apiKey, geminiKeys } = require("./aiKeys");
+const { prepareVideo, VIDEO_LIMIT } = require("./contextVideo");
 
 const UPLOAD_LIMIT = 6 * 1024 * 1024;
 const REMOTE_LIMIT = 20 * 1024 * 1024;
@@ -41,6 +42,7 @@ function inlineMedia(value) {
 }
 
 async function storedMedia(value, isVideo, signal) {
+  if (isVideo && !geminiKeys().length) throw fail(503, "Full-video analysis needs a Gemini API key.");
   let url;
   try { url = new URL(value); } catch { throw fail(400, "This post has an invalid media address."); }
   
@@ -48,8 +50,7 @@ async function storedMedia(value, isVideo, signal) {
       !/^\/[^/]+\/(image|video)\/upload\//.test(url.pathname)) {
     throw fail(400, "This media cannot be analyzed. Download it and upload a copy in Explain Context.");
   }
-  if (isVideo) url.pathname = url.pathname.replace("/video/upload/", "/video/upload/c_limit,w_640,q_auto:low/");
-  const response = await fetch(url, { signal: stageSignal(signal, 8000), redirect: "error" });
+  const response = await fetch(url, { signal: stageSignal(signal, isVideo ? 180000 : 8000), redirect: "error" });
   if (!response.ok) {
     await response.body?.cancel();
     throw fail(422, "Could not read this media. Try uploading a copy instead.");
@@ -59,9 +60,13 @@ async function storedMedia(value, isVideo, signal) {
     await response.body?.cancel();
     throw fail(422, "This media format is not supported. Upload a JPEG, PNG, WebP, MP4, WebM, or MOV copy.");
   }
-  if (Number(response.headers.get("content-length")) > REMOTE_LIMIT) {
+  if (Number(response.headers.get("content-length")) > (isVideo ? VIDEO_LIMIT : REMOTE_LIMIT)) {
     await response.body?.cancel();
     throw fail(413, "This media is too large to explain. Upload a shorter or smaller copy.");
+  }
+  if (isVideo) {
+    try { return await prepareVideo(response.body, mimeType, signal); }
+    finally { await response.body?.cancel().catch(() => {}); }
   }
   const chunks = [];
   let size = 0;
@@ -158,27 +163,36 @@ function stageSignal(signal, timeout) {
   return AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(timeout)]);
 }
 
-async function explainWithGemini({ media, caption, question, signal }, key, model) {
-  const response = await fetch(
+async function explainWithGemini({ media, sampledVideo, fallbackFrames, caption, question, signal }, key, model) {
+  const request = search => fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
     {
       method: "POST", signal,
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: explanationPrompt() + "\nUse Google Search. Never invent URLs or citation numbers; the app adds citations from tool metadata." }] },
+        systemInstruction: { parts: [{ text: explanationPrompt(search) + (search ? "\nUse Google Search. Never invent URLs or citation numbers; the app adds citations from tool metadata." : "") }] },
         contents: [{ role: "user", parts: [
-          ...(media ? [media] : []),
-          { text: JSON.stringify({ task: "Explain this content's context", caption, question }) },
+          ...(sampledVideo ? fallbackFrames : media ? [media.fileData ? { fileData: media.fileData } : media] : []),
+          { text: JSON.stringify({ task: "Explain this content's context", caption, question,
+            ...(sampledVideo && { limitation: "Only three sampled video frames are available. Audio, dialogue, motion, and unsampled scenes were NOT analyzed. Do not infer them." }) }) },
         ] }],
-        tools: [{ google_search: {} }],
+        ...(search && { tools: [{ google_search: {} }] }),
         generationConfig: { temperature: 0.2, maxOutputTokens: 5000 },
       }),
     }
   );
+  let response = await request(true);
+  let searchUnavailable = false;
+  if (media?.fileData && !response.ok && [400, 429].includes(response.status)) {
+   
+    await response.body?.cancel();
+    response = await request(false);
+    searchUnavailable = true;
+  }
   if (!response.ok) throw await providerError(response, "Gemini", { quotaScope: "context" });
   const body = await response.json();
   if (body.promptFeedback?.blockReason) throw fail(422, "AI could not explain this content. Please try different content.");
-  return { ...parseExplanation(body.candidates?.[0]), provider: "gemini", model, mediaAnalysis: media?.inlineData.mimeType.startsWith("video/") ? "full-video" : media ? "image" : "text" };
+  return { ...parseExplanation(body.candidates?.[0]), provider: "gemini", model, searchUnavailable, mediaAnalysis: sampledVideo ? "sampled-frames" : (media?.fileData || media?.inlineData?.mimeType.startsWith("video/")) ? "full-video" : media ? "image" : "text" };
 }
 
 async function requestGroq(body, key, signal) {
@@ -229,8 +243,8 @@ function parseGroqExplanation(message) {
   return { explanation, citations, sources, grounded: citations.length > 0, searchQueries: [], searchSuggestionHtml: "", generatedAt: new Date().toISOString() };
 }
 
-async function explainWithGroq({ media, caption, question, fallbackFrames, signal }, key) {
-  const video = media?.inlineData.mimeType.startsWith("video/");
+async function explainWithGroq({ media, sampledVideo, caption, question, fallbackFrames, signal }, key) {
+  const video = sampledVideo || Boolean(media?.fileData) || media?.inlineData?.mimeType.startsWith("video/");
   const images = video ? fallbackFrames : media ? [media] : [];
   if (video && !images?.length) throw fail(503, "Groq needs video preview frames. Try again or upload a screenshot from the clip.");
   const mediaAnalysis = video ? "sampled-frames" : media ? "image" : "text";
@@ -267,26 +281,30 @@ async function explainWithGroq({ media, caption, question, fallbackFrames, signa
   return { ...result, provider: "groq", mediaAnalysis };
 }
 
-async function explainContext({ media, caption = "", question = "", fallbackFrames = [], signal }) {
+async function explainContext({ media, sampledVideo = false, caption = "", question = "", fallbackFrames = [], signal }) {
   ensureConfigured();
   signal?.throwIfAborted();
   const gemini = geminiKeys();
   const groq = apiKey("GROQ");
-  const input = { media, caption, question, fallbackFrames };
-  const candidates = geminiModels(true).flatMap(model => gemini.map(credential => ({
+  if (sampledVideo && !fallbackFrames.length) throw fail(400, "Provide video preview frames to explain this video.");
+  const input = { media, sampledVideo, caption, question, fallbackFrames };
+  const fullVideoFile = Boolean(media?.fileData);
+  const video = fullVideoFile || media?.inlineData?.mimeType.startsWith("video/");
+  const candidates = geminiModels(true).flatMap(model => gemini.filter(credential => !fullVideoFile || credential.id === media.credentialId).map(credential => ({
     id: `${credential.id}:${model}`, authScope: credential.id, scope: "context",
     run: signal => explainWithGemini({ ...input, signal }, credential.key, model) })));
-  if (groq && (!media?.inlineData.mimeType.startsWith("video/") || fallbackFrames.length)) {
+  if (groq && (!video || fallbackFrames.length)) {
     candidates.splice(gemini.length ? 1 : 0, 0, { id: "groq:context", scope: "context", timeoutMs: 14000,
       run: signal => explainWithGroq({ ...input, signal }, groq) });
   }
-  const needsFrames = Boolean(groq && media?.inlineData.mimeType.startsWith("video/") && !fallbackFrames.length);
+  const needsFrames = Boolean(video && !fallbackFrames.length);
   try {
     if (!candidates.length) throw fail(503, "No video analysis provider is ready.");
-    return await fastFailover(candidates, { signal, timeoutMs: needsFrames ? 3000 : 20000, attemptMs: 8000 });
+    return await fastFailover(candidates, { signal, timeoutMs: fullVideoFile ? 90000 : needsFrames ? 3000 : 20000, attemptMs: fullVideoFile ? 60000 : 8000,
+      ...(fullVideoFile && { hedgeMs: 15000 }) });
   } catch (err) {
     if (needsFrames && !signal?.aborted && err.status !== 422) throw Object.assign(
-      fail(503, "Groq needs video preview frames. Try again or upload a screenshot from the clip."), { code: "VIDEO_FRAMES_REQUIRED" });
+      fail(503, "Full-video analysis is unavailable. Video preview frames are needed."), { code: "VIDEO_FRAMES_REQUIRED" });
     throw err;
   }
 }

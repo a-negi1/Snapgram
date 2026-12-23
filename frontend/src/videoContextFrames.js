@@ -1,6 +1,6 @@
 
 export async function sampleVideoFrames(source, parentSignal) {
-  const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(3000)]);
+  const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(20000)]);
   const video = document.createElement("video");
   video.crossOrigin = "anonymous";
   video.preload = "auto";

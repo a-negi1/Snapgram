@@ -23,16 +23,6 @@ Snapgram is a **full-stack Instagram-like social media platform** with the follo
 
 ---
 
-### AI Context Recovery
-
-Click **Explain Context** on a post or reel, or upload a meme, screenshot, or short video from the sidebar or mobile header. AI explains its origin, references, jokes, sarcasm, slang, and current usage, with supporting sources when available.
-
-- **AI:** Gemini vision and web search, with automatic fallback between two Gemini keys, model rotation, and Groq backup. Answers without web evidence are labeled as interpretations.
-- **Uploads:** JPEG, PNG, WebP, MP4, WebM, or MOV, up to 6 MB. Gemini analyzes video and audio; Groq uses sampled frames and labels that limitation. Uploads are not published or saved.
-- **API:** Authenticated `POST /api/context/explain` accepts a `postId`, `reelId`, or `mediaDataURL`, plus an optional `question`.
-
-
-
 ## 2. Tech Stack
 
 ### Frontend
@@ -689,7 +679,28 @@ This is intentionally different from image moderation (which is fail-closed), be
 | **On block** | Delete image from Cloudinary + 422 | 422 only (nothing to delete) |
 | **Applied to** | Posts & Reels (via `NewPostModal`) | Posts & Reels comments |
 
-## 12. Data Flow Diagrams
+## 12. AI Context Recovery
+
+Click **Explain Context** on a post or reel, or upload a meme, screenshot, or video from the sidebar or mobile header. AI explains its origin, references, jokes, sarcasm, slang, and typical usage, with supporting sources when available.
+
+### How It Works
+
+1. The authenticated frontend sends the selected post/reel ID or uploaded media to `POST /api/context/explain`, with an optional question.
+2. Gemini analyzes the content and searches for relevant sources. Videos above 6 MB and existing video posts/reels use Gemini's Files API for full-video analysis, including dialogue and audio. Processing may take a few minutes.
+3. If search is unavailable, full-video analysis can continue without web evidence. Model rotation and a second Gemini key, when configured, provide additional retries; the backup key receives its own video upload.
+4. If full-video analysis is unavailable, the browser can supply three preview frames for Gemini or Groq. The result explicitly states that audio, dialogue, motion, and scenes between those frames were not analyzed.
+5. The modal displays the explanation and supporting sources. Answers without web evidence are labeled as interpretations; unverified origins and current popularity remain uncertain.
+
+### Supported Uploads and Retention
+
+- **Images:** JPEG, PNG, or WebP, up to 6 MB.
+- **Videos:** MP4, WebM, or MOV, up to 200 MB. Larger videos are sent as binary uploads rather than base64 JSON. Browser playback support is required for preview-frame fallback.
+- **Retention:** Uploads are not published as posts. Temporary local video files are removed after analysis or failure, and Gemini file deletion is attempted; provider files otherwise expire automatically.
+- **API inputs:** JSON accepts a `postId`, `reelId`, or `mediaDataURL`, plus an optional `question`. Larger videos use a raw video request body with the question in the query string. Frame fallback uses `fallbackFrames` and, for local uploads, `videoFramesOnly: true`.
+
+---
+
+## 13. Data Flow Diagrams
 
 ### Creating a Post
 
@@ -737,7 +748,7 @@ sequenceDiagram
 
 ---
 
-## 12. Component Tree
+## 14. Component Tree
 
 ```
 App

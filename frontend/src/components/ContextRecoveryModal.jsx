@@ -54,6 +54,11 @@ export default function ContextRecoveryModal({ target, onClose }) {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (!upload?.objectURL) return;
+    return () => URL.revokeObjectURL(upload.dataURL);
+  }, [upload]);
+
+  useEffect(() => {
     const dialog = dialogRef.current;
     const previousOverflow = document.body.style.overflow;
     const playing = [...document.querySelectorAll("video")].filter(video => !video.paused);
@@ -76,10 +81,20 @@ export default function ContextRecoveryModal({ target, onClose }) {
       const frames = request.videoSource
         ? sampleVideoFrames(request.videoSource, AbortSignal.any([controller.signal, frameController.signal])).catch(() => [])
         : Promise.resolve([]);
-      const send = fallbackFrames => apiFetch("/api/context/explain", {
-        method: "POST", body: JSON.stringify({ ...request.payload, fallbackFrames }), signal: controller.signal,
-      });
+      const send = fallbackFrames => request.videoFile && !fallbackFrames.length
+        ? apiFetch(`/api/context/explain?question=${encodeURIComponent(request.payload.question || "")}`, {
+          method: "POST", body: request.videoFile, headers: { "Content-Type": request.videoFile.type }, signal: controller.signal,
+        })
+        : apiFetch("/api/context/explain", {
+          method: "POST", body: JSON.stringify({ ...request.payload, fallbackFrames }), signal: controller.signal,
+        });
       try {
+        if (request.payload.videoFramesOnly && !request.videoFile) {
+          const fallbackFrames = await frames;
+          controller.signal.throwIfAborted();
+          if (!fallbackFrames.length) throw new Error("Could not read preview frames. Try an MP4 video playable in your browser.");
+          return await send(fallbackFrames);
+        }
         // Start analysis immediately; frame decoding runs alongside the request.
         try { return await send([]); }
         catch (err) {
@@ -106,13 +121,20 @@ export default function ContextRecoveryModal({ target, onClose }) {
     if (!file) return;
     event.target.value = "";
     if (!TYPES.includes(file.type)) { setError("Choose a JPEG, PNG, WebP, MP4, WebM, or MOV file."); return; }
-    if (file.size > 6 * 1024 * 1024) { setError("Choose a file under 6 MB. Trim or compress larger videos first."); return; }
+    const largeVideo = file.type.startsWith("video/") && file.size > 6 * 1024 * 1024;
+    if (file.type.startsWith("video/") && file.size > 200 * 1024 * 1024) { setError("Choose a video up to 200 MB."); return; }
+    if (!file.type.startsWith("video/") && file.size > 6 * 1024 * 1024) { setError("Choose an image under 6 MB."); return; }
     readerRef.current?.abort();
     const reader = new FileReader();
     readerRef.current = reader;
     setReading(true);
     setError("");
     setResult(null);
+    if (largeVideo) {
+      setUpload({ dataURL: URL.createObjectURL(file), objectURL: true, name: file.name, mediaType: "video", file });
+      setReading(false);
+      return;
+    }
     reader.onload = () => {
       setUpload({ dataURL: reader.result, name: file.name, mediaType: file.type.startsWith("video/") ? "video" : "image" });
       setReading(false);
@@ -129,10 +151,11 @@ export default function ContextRecoveryModal({ target, onClose }) {
     setLoading(true);
     setRequest({
       payload: {
-        ...(stored ? { postId: target.postId, reelId: target.reelId } : { mediaDataURL: upload.dataURL }),
+        ...(stored ? { postId: target.postId, reelId: target.reelId } : upload.file ? { videoFramesOnly: true } : { mediaDataURL: upload.dataURL }),
         question: question.trim(),
       },
       videoSource: (stored ? target.mediaType : upload.mediaType) === "video" ? (stored ? target.previewURL : upload.dataURL) : null,
+      videoFile: stored ? null : upload.file,
     });
   }
 
@@ -159,15 +182,15 @@ export default function ContextRecoveryModal({ target, onClose }) {
             <input ref={fileRef} type="file" accept={TYPES.join(",")} onChange={chooseFile} disabled={loading || reading} hidden />
             <button type="button" className={`context-upload ${upload ? "context-upload--compact" : ""}`} onClick={() => fileRef.current?.click()} disabled={loading || reading}>
               <PlusIcon /><strong>{reading ? "Reading file…" : upload ? "Choose another file" : "Upload a meme, screenshot, or short video"}</strong>
-              {!upload && <span>JPEG, PNG, WebP, MP4, WebM, or MOV · Up to 6 MB</span>}
+              {!upload && <span>Images up to 6 MB · MP4, WebM, or MOV videos up to 200 MB</span>}
             </button>
           </>}
+          {upload?.file && <p className="context-evidence-note">The full video is uploaded to Gemini to analyze visuals, dialogue, and audio. Larger videos may take a few minutes.</p>}
           <form className="context-form" onSubmit={submit}>
             <label htmlFor="context-question">Anything specific you don’t understand? <span>(optional)</span></label>
             <textarea id="context-question" value={question} onChange={event => setQuestion(event.target.value)} maxLength={500} rows={2}
               placeholder="For example: What movie is this from, and why is it funny?" disabled={loading} />
             <div className="context-form-footer">
-              <p>Analyzed by Gemini, with Groq as a backup. Sources are linked when available.</p>
               <button type="submit" className="context-submit" disabled={loading || reading || (!stored && !upload)}>
                 {loading ? "Explaining…" : error ? "Try again" : result ? "Explain again" : "Explain Context"}
               </button>
