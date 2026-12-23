@@ -16,6 +16,9 @@ import { ToastPortal } from "./hooks/useToast";
 
 import AuthPage from "./pages/AuthPage.jsx";
 import ChatbotCard from "./components/ChatbotCard.jsx";
+import ContextRecoveryModal from "./components/ContextRecoveryModal.jsx";
+import { ContextRecoveryContext } from "./contextRecovery";
+import { ContextIcon } from "./components/Icons.jsx";
 
 export default function App() {
   const [authUser, setAuthUser] = useState(null);
@@ -104,6 +107,7 @@ function SignedInApp({ authUser, currentUserProfile, onProfileUpdated, onRetryPr
   const [toastNotif, setToastNotif] = useState(null);
   const toastTimer = useRef(null);
   const [chatbotOpen, setChatbotOpen] = useState(false);
+  const [contextTarget, setContextTarget] = useState(null);
   const [isMobileScreen, setIsMobileScreen] = useState(() => window.innerWidth <= 768);
   const [activePost, setActivePost] = useState(null);
   const [viewingProfile, setViewingProfile] = useState(null);
@@ -268,6 +272,9 @@ function SignedInApp({ authUser, currentUserProfile, onProfileUpdated, onRetryPr
           {unreadNotifs > 0 && <span className={mobile ? "notif-badge" : "notif-badge sidebar-notif-badge"}>{unreadNotifs > 9 ? "9+" : unreadNotifs}</span>}
         </NavLink>
         {!mobile && <div className="nav-spacer" />}
+        {!mobile && <button className="nav-item" onClick={() => setContextTarget({})} aria-label="Explain Context">
+          <ContextIcon /><span>Explain Context</span>
+        </button>}
         <NavLink aria-label="Profile" className="nav-item" to={`/profile/${encodeURIComponent(authUser.uid)}`} caseSensitive end>
           <Avatar src={currentUserProfile?.photoURL} name={currentUserProfile?.username || "Me"} size={26} />
           {!mobile && <span>Profile</span>}
@@ -287,6 +294,7 @@ function SignedInApp({ authUser, currentUserProfile, onProfileUpdated, onRetryPr
   }
 
   return (
+    <ContextRecoveryContext.Provider value={setContextTarget}>
     <div className="app-layout">
       <ScrollRestoration />
       {navigation(true)}
@@ -294,6 +302,9 @@ function SignedInApp({ authUser, currentUserProfile, onProfileUpdated, onRetryPr
       <div className="mobile-header">
         <div className="mobile-header-logo"><Brand /></div>
         <div style={{ display: 'flex', gap: '8px' }}>
+          <button aria-label="Explain Context" title="Explain Context" className="mobile-logout-btn" onClick={() => setContextTarget({})}>
+            <ContextIcon />
+          </button>
           {isReelsPage && (
             <button className="mobile-logout-btn" onClick={() => setShowNewReel(true)} title="New Reel">
               <ReelIcon />
@@ -398,6 +409,8 @@ function SignedInApp({ authUser, currentUserProfile, onProfileUpdated, onRetryPr
       )}
 
       <ToastPortal />
+      {contextTarget && <ContextRecoveryModal target={contextTarget} onClose={() => setContextTarget(null)} />}
     </div>
+    </ContextRecoveryContext.Provider>
   );
 }

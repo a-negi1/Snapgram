@@ -18,9 +18,20 @@ Snapgram is a **full-stack Instagram-like social media platform** with the follo
 |  AI Captions | Groq-first caption generation with Gemini fallback when configured |
 |  Content Moderation | Two-stage image and comment checks with Groq-first Gemini fallback when configured |
 |  Snap AI Chatbot | In-app assistant with Groq-first Gemini fallback when configured |
+|  Explain Context | Gemini with Groq vision/search fallback explains memes, reels, screenshots, references, jokes, slang, and origins with linked evidence |
 |  Dark Mode | Persistent dark/light mode toggle |
 
 ---
+
+### AI Context Recovery
+
+Click **Explain Context** on a post or reel, or upload a meme, screenshot, or short video from the sidebar or mobile header. AI explains its origin, references, jokes, sarcasm, slang, and current usage, with supporting sources when available.
+
+- **AI:** Gemini vision and web search, with automatic fallback between two Gemini keys, model rotation, and Groq backup. Answers without web evidence are labeled as interpretations.
+- **Uploads:** JPEG, PNG, WebP, MP4, WebM, or MOV, up to 6 MB. Gemini analyzes video and audio; Groq uses sampled frames and labels that limitation. Uploads are not published or saved.
+- **API:** Authenticated `POST /api/context/explain` accepts a `postId`, `reelId`, or `mediaDataURL`, plus an optional `question`.
+
+
 
 ## 2. Tech Stack
 

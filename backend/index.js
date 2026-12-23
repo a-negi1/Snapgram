@@ -14,6 +14,7 @@ const storiesRouter = require("./routes/stories");
 const notificationsRouter = require("./routes/notifications");
 const reelsRouter = require("./routes/reels");
 const chatbotRouter = require("./routes/chatbot");
+const contextRouter = require("./routes/context");
 
 const app = express();
 const httpServer = http.createServer(app);
@@ -58,6 +59,7 @@ app.use("/api/stories", storiesRouter);
 app.use("/api/notifications", notificationsRouter);
 app.use("/api/reels", reelsRouter);
 app.use("/api/chatbot", chatbotRouter);
+app.use("/api/context", contextRouter);
 
 app.use((err, req, res, next) => {
   console.error(err.stack);
@@ -66,20 +68,20 @@ app.use((err, req, res, next) => {
 
 connectMongoDB()
   .then(() => {
-    console.log("✅ MongoDB connected");
+    console.log(" MongoDB connected");
     httpServer.listen(PORT, () =>
-      console.log(`🚀 Server + Socket.IO running on http://localhost:${PORT}`)
+      console.log(` Server + Socket.IO running on http://localhost:${PORT}`)
     );
   })
   .catch((err) => {
-    console.error("❌ MongoDB connection failed:", err.message);
+    console.error(" MongoDB connection failed:", err.message);
     process.exit(1);
   });
 
 httpServer.on("error", (err) => {
   if (err.code === "EADDRINUSE") {
     console.error(
-      `\n❌ Port ${PORT} is already in use.\n` +
+      `\n Port ${PORT} is already in use.\n` +
       `   Run this to free it:  Stop-Process -Name "node" -Force\n` +
       `   Then restart:         node index.js\n`
     );

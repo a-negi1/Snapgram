@@ -5,6 +5,13 @@
   </svg>
 );
 
+export const ContextIcon = () => (
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M9 18h6M10 21h4M8 14a6 6 0 1 1 8 0c-1 .8-1 1.5-1 2H9c0-.5 0-1.2-1-2Z" />
+    <path d="M12 6v3l2 1" />
+  </svg>
+);
+
 export const SearchIcon = ({ filled }) => (
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={filled ? 2.5 : 2}>
     <circle cx="11" cy="11" r="8" /><path d="M21 21l-4.35-4.35" />

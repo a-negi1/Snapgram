@@ -3,6 +3,7 @@ import { apiFetch } from "../api";
 import { timeAgo } from "../utils";
 import { toast } from "../hooks/useToast";
 import Avatar from "./Avatar";
+import ExplainContextButton from "./ExplainContextButton";
 import { HeartIcon, CommentIcon, ShareIcon, TrashIcon, BookmarkIcon } from "./Icons";
 
 export default function ReelCard({ reel, currentUser, currentUserProfile, onProfileClick, onReelDeleted, onLikeSync, onSaveChange }) {
@@ -226,6 +227,7 @@ export default function ReelCard({ reel, currentUser, currentUserProfile, onProf
         )}
 
         <div className="reel-actions">
+          <ExplainContextButton reel={reel} />
           <button className={`reel-action-btn ${liked ? "liked" : ""}`} onClick={toggleLike}>
             <HeartIcon filled={liked} />
             <span className="reel-action-count">{likeCount > 0 ? likeCount : ""}</span>

@@ -1,20 +1,15 @@
 const Groq = require("groq-sdk");
-const { GEMINI_MODEL } = require("../config/models");
-
-const groqRetryAt = new Map();
+const { geminiModels } = require("../config/models");
+const { fastFailover, providerError } = require("./aiFailover");
+const { apiKey, geminiKeys } = require("./aiKeys");
 const mediaTypes = new Map([
   ["jpg", "image/jpeg"], ["jpeg", "image/jpeg"], ["png", "image/png"],
   ["webp", "image/webp"], ["gif", "image/gif"], ["mp4", "video/mp4"],
   ["webm", "video/webm"], ["mov", "video/quicktime"], ["avi", "video/avi"],
 ]);
 
-function apiKey(provider) {
-  const value = process.env[provider + "_API_KEY"]?.trim();
-  return value && !/^your_.*_api_key_here$/i.test(value) ? value : null;
-}
-
 function isAIConfigured() {
-  return Boolean(apiKey("GROQ") || apiKey("GEMINI"));
+  return Boolean(apiKey("GROQ") || geminiKeys().length);
 }
 
 function groqTimeout() {
@@ -22,11 +17,14 @@ function groqTimeout() {
   return Number.isInteger(ms) && ms > 0 && ms <= 60000 ? ms : 5000;
 }
 
-async function requestGroq(request, key, hasFallback) {
-  const groq = new Groq({ apiKey: key, ...(hasFallback && { maxRetries: 0 }) });
-  const result = await groq.chat.completions.create(request, {
-    signal: AbortSignal.timeout(hasFallback ? groqTimeout() : 60000),
+async function requestGroq(request, key, signal) {
+  const groq = new Groq({ apiKey: key, maxRetries: 0 });
+  const { signal: ignoredSignal, ...body } = request;
+  const result = await groq.chat.completions.create(body, {
+    signal,
   });
+  if (result.choices?.[0]?.finish_reason === "content_filter") throw Object.assign(new Error("AI could not process this content"), { status: 422 });
+  if (result.choices?.[0]?.finish_reason !== "stop") throw new Error("Incomplete Groq response");
   return result.choices?.[0]?.message?.content;
 }
 
@@ -47,7 +45,7 @@ function geminiPart(part) {
   return { fileData: { fileUri: media.href, mimeType: mediaTypes.get(extension) } };
 }
 
-async function requestGemini({ messages, temperature, max_tokens }, key) {
+async function requestGemini({ messages, temperature, max_tokens }, key, model, signal) {
   const system = messages.filter(m => m.role === "system").map(m => m.content).join("\n\n");
 
   const firstUser = messages.findIndex(m => m.role === "user");
@@ -59,11 +57,11 @@ async function requestGemini({ messages, temperature, max_tokens }, key) {
 
   const response = await fetch(
     "https://generativelanguage.googleapis.com/v1beta/models/" +
-      encodeURIComponent(GEMINI_MODEL) + ":generateContent",
+      encodeURIComponent(model) + ":generateContent",
     {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      signal: AbortSignal.timeout(15000),
+      signal,
       body: JSON.stringify({
         systemInstruction: system ? { parts: [{ text: system }] } : undefined,
         contents,
@@ -71,11 +69,13 @@ async function requestGemini({ messages, temperature, max_tokens }, key) {
       }),
     }
   );
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw Object.assign(new Error("Gemini request failed"), { status: response.status });
-  }
+  if (!response.ok) throw await providerError(response, "Gemini");
   const result = await response.json();
+  const candidate = result.candidates?.[0];
+  if (result.promptFeedback?.blockReason || ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "IMAGE_SAFETY", "RECITATION"].includes(candidate?.finishReason)) {
+    throw Object.assign(new Error("AI could not process this content"), { status: 422 });
+  }
+  if (candidate?.finishReason !== "STOP") throw new Error("Incomplete Gemini response");
   return result.candidates?.[0]?.content?.parts
     ?.filter(part => !part.thought && typeof part.text === "string")
     .map(part => part.text).join("");
@@ -98,34 +98,14 @@ function parseVerdict(text) {
 
 async function generate(request, parse = text => text) {
   const groq = apiKey("GROQ");
-  const gemini = apiKey("GEMINI");
-  const providers = [];
-  if (groq) providers.push("Groq");
-  if (gemini) providers.push("Gemini");
-
-  
-  if (groqRetryAt.get(request.model) > Date.now()) providers.reverse();
-
-  for (const provider of providers) {
-    try {
-      const result = provider === "Groq"
-        ? await requestGroq(request, groq, Boolean(gemini))
-        : await requestGemini(request, gemini);
-      const output = parse(cleanText(result));
-      if (provider === "Groq") groqRetryAt.delete(request.model);
-      return output;
-    } catch (err) {
-      const status = err?.status;
-      if (provider === "Groq" && gemini &&
-          (status === 429 || status >= 500 || err instanceof Groq.APIConnectionError ||
-           err instanceof Groq.APIUserAbortError)) {
-        groqRetryAt.set(request.model, Date.now() + 30000);
-      }
-    
-      console.warn("[ai]", provider, status || err?.name || "request failed");
-    }
-  }
-  throw new Error("AI service unavailable");
+  const gemini = geminiKeys();
+  const candidates = [];
+  if (groq) candidates.push({ id: `groq:${request.model}`, scope: "generation", timeoutMs: groqTimeout(),
+    run: async signal => parse(cleanText(await requestGroq(request, groq, signal))) });
+  for (const model of geminiModels()) for (const credential of gemini) candidates.push({
+    id: `${credential.id}:${model}`, authScope: credential.id, scope: "generation",
+    run: async signal => parse(cleanText(await requestGemini(request, credential.key, model, signal))) });
+  return fastFailover(candidates, { signal: request.signal, timeoutMs: 15000, attemptMs: 5000 });
 }
 
 module.exports = { generate, moderate: request => generate(request, parseVerdict), isAIConfigured };

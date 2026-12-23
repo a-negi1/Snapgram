@@ -4,6 +4,7 @@ import { getSocket } from "../socket";
 import { timeAgo } from "../utils";
 import { toast } from "../hooks/useToast";
 import Avatar from "./Avatar";
+import ExplainContextButton from "./ExplainContextButton";
 import { HeartIcon, CommentIcon, ShareIcon, BookmarkIcon, TrashIcon } from "./Icons";
 
 export default function PostCard({ post, currentUser, currentUserProfile, onProfileClick, onPostDeleted, onVisible, onSaveChange }) {
@@ -342,6 +343,7 @@ export default function PostCard({ post, currentUser, currentUserProfile, onProf
               </>
             )}
           </div>
+          <ExplainContextButton post={post} />
           <button className={`action-btn save-btn ${saved ? "saved" : ""}`} onClick={toggleSave} disabled={saving} title={saved ? "Unsave" : "Save"}>
             <BookmarkIcon filled={saved} />
           </button>
