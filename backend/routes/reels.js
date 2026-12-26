@@ -21,6 +21,7 @@ router.get(["/feed", "/explore"], authenticate, async (req, res, next) => {
     res.json(await rankedPage(Reel, {
       limit: parseLimit(req.query.limit),
       cursor: req.query.cursor,
+      includeSaves: true,
     }));
   } catch (err) {
     next(err);
